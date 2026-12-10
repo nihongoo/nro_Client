@@ -460,7 +460,7 @@ public class BackgroudEffect
 		{
 			imgFog = GameCanvas.loadImage("/bg/fog0.png");
 		}
-		fogw = 287;
+		fogw = imgFog?.getWidth() ?? 0;
 	}
 
 	public static void updateCloud2()
@@ -483,10 +483,10 @@ public class BackgroudEffect
 
 	public static void updateFog()
 	{
-		if (mSystem.clientType != 1 && !GameCanvas.lowGraphic && isFog)
+		if (mSystem.clientType != 1 && GraphicsSettings.ShouldPaintSecondaryBackground && isFog && fogw > 0)
 		{
 			xfog--;
-			if (xfog < -fogw)
+			if (xfog <= -fogw)
 			{
 				xfog = 0;
 			}
@@ -495,7 +495,7 @@ public class BackgroudEffect
 
 	public static void paintCloud2(mGraphics g)
 	{
-		if (mSystem.clientType == 1 || GameCanvas.lowGraphic || nCloud == 0 || imgCloud1 == null)
+		if (mSystem.clientType == 1 || !GraphicsSettings.ShouldPaintSecondaryBackground || nCloud == 0 || imgCloud1 == null)
 		{
 			return;
 		}
@@ -514,18 +514,17 @@ public class BackgroudEffect
 		}
 	}
 
-	public static void paintFog(mGraphics g)
+	public static void paintFog(mGraphics g, float viewportWidth)
 	{
-		if (mSystem.clientType == 1 || GameCanvas.lowGraphic || !isFog || imgFog == null)
+		if (mSystem.clientType == 1 || !GraphicsSettings.ShouldPaintSecondaryBackground || !isFog || imgFog == null || fogw <= 0)
 		{
 			return;
 		}
-		for (int i = xfog; i < TileMap.pxw; i += fogw)
+		int left = -g.getTranslateX();
+		int first = xfog + (int)System.Math.Floor((left - xfog) / (double)fogw) * fogw;
+		for (int x = first; x < left + viewportWidth; x += fogw)
 		{
-			if (i >= GameScr.cmx - fogw)
-			{
-				g.drawImageFog(imgFog, i, yfog, 0);
-			}
+			g.drawImageFog(imgFog, x, yfog, 0);
 		}
 	}
 
@@ -1015,6 +1014,7 @@ public class BackgroudEffect
 
 	public static void paintWaterAll(mGraphics g)
 	{
+		if (!GraphicsSettings.ShouldPaintSecondaryBackground) return;
 		for (int i = 0; i < vBgEffect.size(); i++)
 		{
 			((BackgroudEffect)vBgEffect.elementAt(i)).paintWater(g);
@@ -1023,6 +1023,7 @@ public class BackgroudEffect
 
 	public static void paintBehindTileAll(mGraphics g)
 	{
+		if (!GraphicsSettings.ShouldPaintSecondaryBackground) return;
 		for (int i = 0; i < vBgEffect.size(); i++)
 		{
 			((BackgroudEffect)vBgEffect.elementAt(i)).paintBehindTile(g);
@@ -1031,6 +1032,7 @@ public class BackgroudEffect
 
 	public static void paintFrontAll(mGraphics g)
 	{
+		if (!GraphicsSettings.ShouldPaintSecondaryBackground) return;
 		for (int i = 0; i < vBgEffect.size(); i++)
 		{
 			((BackgroudEffect)vBgEffect.elementAt(i)).paintFront(g);
@@ -1039,6 +1041,7 @@ public class BackgroudEffect
 
 	public static void paintFarAll(mGraphics g)
 	{
+		if (!GraphicsSettings.ShouldPaintSecondaryBackground) return;
 		for (int i = 0; i < vBgEffect.size(); i++)
 		{
 			((BackgroudEffect)vBgEffect.elementAt(i)).paintFar(g);
@@ -1047,6 +1050,7 @@ public class BackgroudEffect
 
 	public static void paintBackAll(mGraphics g)
 	{
+		if (!GraphicsSettings.ShouldPaintSecondaryBackground) return;
 		for (int i = 0; i < vBgEffect.size(); i++)
 		{
 			((BackgroudEffect)vBgEffect.elementAt(i)).paintBack(g);
@@ -1055,6 +1059,7 @@ public class BackgroudEffect
 
 	public static void updateEff()
 	{
+		if (!GraphicsSettings.ShouldPaintSecondaryBackground) return;
 		for (int i = 0; i < vBgEffect.size(); i++)
 		{
 			((BackgroudEffect)vBgEffect.elementAt(i)).update();

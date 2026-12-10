@@ -472,8 +472,10 @@ public class GameCanvas : IActionListener
 		borderConnerH = mGraphics.getImageHeight(imgBorder[0]);
 		borderCenterW = mGraphics.getImageWidth(imgBorder[1]);
 		borderCenterH = mGraphics.getImageHeight(imgBorder[1]);
-		Panel.graphics = Rms.loadRMSInt("lowGraphic");
-		lowGraphic = Rms.loadRMSInt("lowGraphic") == 1;
+		int savedLowGraphic = Rms.loadRMSInt("lowGraphic");
+		Panel.graphics = savedLowGraphic;
+		lowGraphic = savedLowGraphic == 1;
+		GraphicsSettings.Load();
 		Char.isPaintAura = Rms.loadRMSInt("isPaintAura") == 1;
 		Char.isPaintAura2 = Rms.loadRMSInt("isPaintAura2") == 1;
 		Res.init();
@@ -1120,7 +1122,10 @@ public class GameCanvas : IActionListener
 		{
 			cmy = GameCanvas.h;
 		}
-		g.fillRect(x, y - ((detalY != 0) ? (cmy >> detalY) : 0), w, h + ((detalY != 0) ? (cmy >> detalY) : 0));
+		int offset = detalY != 0 ? cmy >> detalY : 0;
+		y -= offset;
+		h += offset;
+		g.fillRect(x, y, w, h);
 	}
 
 	public static void paintBackgroundtLayer(mGraphics g, int layer, int deltaY, int color1, int color2)
@@ -1155,7 +1160,8 @@ public class GameCanvas : IActionListener
 				}
 				if (layerSpeed[num] != 0)
 				{
-					for (int i = -((GameScr.cmx + moveX[num] >> layerSpeed[num]) % bgW[num]); i < GameScr.gW; i += bgW[num])
+					int start = -((GameScr.cmx + moveX[num] >> layerSpeed[num]) % bgW[num]);
+					for (int i = start; i < GameScr.gW; i += bgW[num])
 					{
 						g.drawImage(imgBG[num], i, yb[num] - ((deltaY > 0) ? (cmy >> deltaY) : 0), 0);
 					}
@@ -1287,6 +1293,280 @@ public class GameCanvas : IActionListener
 		}
 	}
 
+    public static bool mapRendererV2 = true;
+    internal const int GohanHouseMapId = 21;
+
+    // Only these maps opt in. Each profile defines the artwork at the shared horizon.
+    private static readonly (int mapId, bool karin)[] mapRendererV2Maps =
+    {
+        (0, false), (1, false), (47, true), (GohanHouseMapId, false)
+    };
+
+    private static (bool karin, int zoom) v2ArtworkKey;
+    private static Texture2D[] v2Artwork;
+    private static Texture2D v2Bamboo;
+    private static Color v2UpperSky;
+    private static Texture2D gohanYardSky;
+    private static int gohanYardSkyZoom;
+
+    private static void LoadMapV2Artwork(bool karin, int zoom)
+    {
+        var key = (karin, zoom);
+        if (v2Artwork != null && v2ArtworkKey == key) return;
+
+        v2ArtworkKey = key;
+        int count = karin ? 3 : 4;
+        v2Artwork = new Texture2D[count];
+        for (int i = 0; i < count; i++)
+        {
+            string path = "/bg/b" + (karin ? "3" : "0") + i + ".png";
+            v2Artwork[i] = loadImageRMS(path)?.texture;
+        }
+        v2Bamboo = karin ? null : loadImageRMS("/bg/caycot.png")?.texture;
+        Texture2D sky = v2Artwork[count - 1];
+        if (sky != null) v2UpperSky = sky.GetPixel(sky.width / 2, sky.height - 1);
+    }
+
+    internal static bool TryPaintMapBackgroundV2(mGraphics g, out Vector2 viewport, out MapArtScene mapArt)
+    {
+        viewport = default;
+        mapArt = null;
+        if (!mapRendererV2 || Char.isLoadingMap || lowGraphic)
+            return false;
+
+        Rect visible = ScaleGUI.Viewport;
+        Matrix4x4 matrix = GUI.matrix;
+        int zoom = mGraphics.zoomLevel;
+        if (zoom <= 0 || matrix.m00 <= 0 || matrix.m11 <= 0 || visible.width <= 0 || visible.height <= 0)
+            return false;
+
+        float width = visible.width / matrix.m00;
+        float height = visible.height / matrix.m11;
+        mapArt = MapArtScene.Get(TileMap.mapID);
+        if (mapArt != null)
+        {
+            viewport = new Vector2(width / zoom, height / zoom);
+            g.translate(-g.getTranslateX(), -g.getTranslateY());
+            mapArt.Paint(MapArtScene.Phase.Background, viewport);
+            return true;
+        }
+
+        int profile = Array.FindIndex(mapRendererV2Maps, entry => entry.mapId == TileMap.mapID);
+        if (profile < 0) return false;
+        bool karin = mapRendererV2Maps[profile].karin;
+        if (TileMap.bgID != (karin ? 3 : 0) || TileMap.bgType != 0) return false;
+
+        bool gohanYard = TileMap.mapID == GohanHouseMapId;
+        LoadMapV2Artwork(karin, zoom);
+        for (int i = gohanYard ? 1 : 0; i < (gohanYard ? 3 : v2Artwork.Length); i++)
+        {
+            if (v2Artwork[i] == null) return false;
+        }
+        if (TileMap.mapID == 1 && v2Bamboo == null) return false;
+        if (gohanYard && gohanYardSkyZoom != zoom)
+        {
+            gohanYardSky = loadImageRMS("/bg/b32.png")?.texture;
+            gohanYardSkyZoom = zoom;
+        }
+        if (gohanYard && gohanYardSky == null) return false;
+
+        viewport = new Vector2(width / zoom, height / zoom);
+        g.translate(-g.getTranslateX(), -g.getTranslateY());
+
+        if (!GraphicsSettings.ShouldPaintSecondaryBackground)
+        {
+            Color previous = GUI.color;
+            GUI.color = new Color32((byte)(skyColor >> 16), (byte)(skyColor >> 8), (byte)skyColor, 255);
+            GUI.DrawTexture(new Rect(0, 0, width, height), Texture2D.whiteTexture);
+            GUI.color = previous;
+            return true;
+        }
+
+        // The horizon is in viewport coordinates. Scrolling the map never moves it.
+        int horizon = Mathf.RoundToInt(height * 0.45f);
+        var painter = new MapV2Painter(width, height, zoom);
+        if (gohanYard)
+        {
+            PaintGohanYardBackground(g, painter, horizon);
+            return true;
+        }
+        Texture2D far = v2Artwork[karin ? 1 : 2];
+        Texture2D sky = v2Artwork[v2Artwork.Length - 1];
+#if UNITY_EDITOR
+        MapArtLiveImport.SetV2Textures(sky, far, karin ? null : v2Artwork[1], v2Bamboo);
+#endif
+        int skyTop = horizon - (karin ? 82 : 42) * zoom;
+        int farTop = horizon - (karin ? 2 : 18) * zoom;
+        int skyX = -(GameScr.cmx >> 7) * zoom;
+        int farX = -(GameScr.cmx >> 5) * zoom;
+
+        int viewportBottom = painter.Bottom;
+        if (karin)
+            painter.ContinueSkyAbove(sky, skyX, skyTop);
+        else
+            painter.PaintUpperSky(skyTop, v2UpperSky);
+        painter.PaintStrip(sky, skyX, skyTop);
+        // b31 at x3 has partially transparent texels even at the bottom of the artwork.
+        int skyEnd = karin && zoom == 3 ? viewportBottom : farTop + far.height;
+        painter.ContinueBelow(sky, skyX, skyTop + sky.height, skyEnd, 12);
+        EffecMn.paintBackGroundUnderLayer(g, skyX / zoom, (skyTop + sky.height) / zoom, v2Artwork.Length - 1);
+        painter.PaintStrip(far, farX, farTop);
+        painter.ContinueBelow(far, farX, farTop + far.height, viewportBottom, karin ? 10 : 12);
+        EffecMn.paintBackGroundUnderLayer(g, farX / zoom, (farTop + far.height) / zoom, karin ? 1 : 2);
+
+        if (karin)
+        {
+            // Row 118 of b30 is the beginning of the grass under the trees.
+            const int grassRow = 118;
+            int grassY = Mathf.Min((TileMap.GetMapV2TerrainTop() - GameScr.cmy) * zoom,
+                horizon + (grassRow + 24) * zoom);
+            int nearTop = grassY - grassRow * zoom;
+            PaintMapV2Layer(g, painter, 0, -(GameScr.cmx >> 1) * zoom, nearTop);
+        }
+        else
+        {
+            if (TileMap.mapID == 1)
+            {
+                int bambooTop = -(GameScr.cmy >> 3) * zoom;
+                int bambooX = (300 - (GameScr.cmx >> 5)) * zoom;
+                painter.PaintBamboo(v2Bamboo, bambooX, bambooTop, bambooTop + TileMap.pxh * zoom);
+            }
+            PaintMapV2Layer(g, painter, 1, -(GameScr.cmx >> 3) * zoom, horizon + 12 * zoom);
+            PaintMapV2Layer(g, painter, 0, -(GameScr.cmx >> 1) * zoom, horizon + 34 * zoom);
+        }
+        return true;
+    }
+
+    private static void PaintGohanYardBackground(mGraphics g, MapV2Painter painter, int horizon)
+    {
+        int zoom = painter.Zoom;
+        int grassLevel = (TileMap.GetMapV2TerrainTop() - GameScr.cmy) * zoom;
+        int meadowTop = grassLevel - 60 * zoom;
+        int ridgeTop = Mathf.Min(horizon - 18 * zoom, meadowTop - 38 * zoom);
+        int ridgeBottom = ridgeTop + v2Artwork[2].height;
+        int skyTop = ridgeTop + 52 * zoom - gohanYardSky.height;
+        int skyX = -(GameScr.cmx >> 7) * zoom;
+        int ridgeX = -(GameScr.cmx >> 5) * zoom;
+        int meadowX = -(GameScr.cmx >> 3) * zoom;
+
+        painter.ContinueSkyAbove(gohanYardSky, skyX, skyTop);
+        painter.PaintStrip(gohanYardSky, skyX, skyTop);
+        painter.ContinueBelow(gohanYardSky, skyX, skyTop + gohanYardSky.height, ridgeBottom, 12);
+        EffecMn.paintBackGroundUnderLayer(g, skyX / zoom, (skyTop + gohanYardSky.height) / zoom, 3);
+
+        PaintMapV2Layer(g, painter, 2, ridgeX, ridgeTop);
+        painter.ContinueBelow(v2Artwork[2], ridgeX, ridgeBottom, painter.Bottom, 12);
+        PaintMapV2Layer(g, painter, 1, meadowX, meadowTop);
+        EffecMn.paintBackGroundUnderLayer(g, meadowX / zoom, grassLevel / zoom, 0);
+    }
+
+    private static void PaintMapV2Layer(mGraphics g, MapV2Painter painter, int layer, int x, int y)
+    {
+        Texture2D texture = v2Artwork[layer];
+        painter.PaintStrip(texture, x, y);
+        EffecMn.paintBackGroundUnderLayer(g, x / painter.Zoom, (y + texture.height) / painter.Zoom, layer);
+    }
+
+    private readonly struct MapV2Painter
+    {
+        private readonly float width;
+        private readonly float height;
+        internal readonly int Zoom;
+        internal int Bottom => Mathf.CeilToInt(height);
+
+        internal MapV2Painter(float width, float height, int zoom)
+        {
+            this.width = width;
+            this.height = height;
+            Zoom = zoom;
+        }
+
+        internal void PaintUpperSky(int bottom, Color color)
+        {
+            if (bottom <= 0) return;
+            Color previous = GUI.color;
+            GUI.color = color;
+            GUI.DrawTexture(new Rect(0, 0, width, Mathf.Min(bottom, height)), Texture2D.whiteTexture);
+            GUI.color = previous;
+        }
+
+        internal void PaintStrip(Texture2D texture, int phase, int y)
+        {
+            PaintRow(texture, phase, y, 0, texture.height, false, height);
+        }
+
+        internal void ContinueSkyAbove(Texture2D texture, int phase, int bottom)
+        {
+            int patchHeight = 12 * Zoom;
+            bool flipY = true;
+            for (int y = bottom - patchHeight; y + patchHeight > 0; y -= patchHeight)
+            {
+                PaintRow(texture, phase, y, 0, patchHeight, flipY, bottom);
+                flipY = !flipY;
+            }
+        }
+
+        internal void ContinueBelow(Texture2D texture, int phase, int top, int bottom, int depth)
+        {
+            // Reuse an entire opaque patch. Reflect the first copy against the last row of the full image.
+            int patchHeight = depth * Zoom;
+            bool flipY = true;
+            for (int y = top; y < bottom && y < height; y += patchHeight)
+            {
+                PaintRow(texture, phase, y, texture.height - patchHeight, patchHeight, flipY, bottom);
+                flipY = !flipY;
+            }
+        }
+
+        internal void PaintBamboo(Texture2D texture, int x, int top, int bottom)
+        {
+            int first = top + Mathf.Max(0, -top / texture.height) * texture.height;
+            for (int y = first; y < bottom && y < height; y += texture.height)
+            {
+#if UNITY_EDITOR
+                MapArtLiveImport.RecordV2Row(texture, x, y, 0, texture.height, false, bottom, Zoom, false);
+#endif
+                DrawNative(texture, x, y, 0, texture.height, false, false, bottom);
+            }
+        }
+
+        private void PaintRow(Texture2D texture, int phase, int y, int sourceY, int rows, bool flipY, float bottom)
+        {
+            if (y + rows <= 0 || y >= height) return;
+#if UNITY_EDITOR
+            MapArtLiveImport.RecordV2Row(texture, phase, y, sourceY, rows, flipY, bottom, Zoom);
+#endif
+            // A reflected pair shares the same source edge at every join, including alpha.
+            int period = texture.width * 2;
+            int first = phase % period;
+            if (first > 0) first -= period;
+            bool flipX = false;
+            for (int x = first; x < width; x += texture.width)
+            {
+                DrawNative(texture, x, y, sourceY, rows, flipX, flipY, bottom);
+                flipX = !flipX;
+            }
+        }
+
+        private void DrawNative(Texture2D texture, int x, int y, int sourceY, int rows,
+            bool flipX, bool flipY, float bottomLimit)
+        {
+            float left = Mathf.Max(x, 0);
+            float right = Mathf.Min(x + texture.width, width);
+            float top = Mathf.Max(y, 0);
+            float bottom = Mathf.Min(y + rows, Mathf.Min(height, bottomLimit));
+            if (left >= right || top >= bottom) return;
+
+            float srcLeft = flipX ? texture.width - (right - x) : left - x;
+            float srcBottom = sourceY + (flipY ? rows - (top - y) : bottom - y);
+            Rect uv = new Rect(srcLeft / texture.width, 1 - srcBottom / texture.height,
+                (right - left) / texture.width, (bottom - top) / texture.height);
+            Rect dest = new Rect(flipX ? right : left, flipY ? bottom : top,
+                flipX ? left - right : right - left, flipY ? top - bottom : bottom - top);
+            Graphics.DrawTexture(dest, texture, uv, 0, 0, 0, 0);
+        }
+    }
+
     public static void paintBGGameScr(mGraphics g)
     {
         if (!isLoadBGok)
@@ -1303,7 +1583,7 @@ public class GameCanvas : IActionListener
 
         if (!Char.isLoadingMap)
         {
-            if (DoHoa.HienThiBackground && !lowGraphic)
+            if (GraphicsSettings.ShouldPaintSecondaryBackground)
             {
                 // Gọi vẽ các lớp nền đè lên màu trời
                 paintBackgroundtLayer(g, 4, 3, -1, -1);
@@ -1462,6 +1742,7 @@ public class GameCanvas : IActionListener
 			{
 				return;
 			}
+			v2Artwork = null;
 			transY = 12;
 			TileMap.lastBgID = (sbyte)typeBG;
 			TileMap.lastType = (sbyte)TileMap.bgType;

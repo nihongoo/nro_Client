@@ -28,6 +28,9 @@ public class BgItem
 
 	public static MyVector vKeysLast = new MyVector();
 
+	private static readonly UnityEngine.Texture2D[] towerHalfTextures = new UnityEngine.Texture2D[2];
+	private static readonly Image[] joinedTowerImages = new Image[2];
+
 	private bool isBlur;
 
 	public int transX;
@@ -168,6 +171,7 @@ public class BgItem
 		}
 		int num = x + dx + transX;
 		int num2 = y + dy + transY;
+		if (PaintJoinedTowerPart(g, image, num, num2)) return;
 		if (x + dx + image.getWidth() + transX >= cmx && x + dx + transX <= cmx + GameCanvas.w && y + dy + transY + image.getHeight() >= cmy && y + dy + transY <= cmy + GameCanvas.h)
 		{
 			g.drawRegion(image, 0, 0, mGraphics.getImageWidth(image), mGraphics.getImageHeight(image), trans, x + dx + transX, y + dy + transY, 0);
@@ -185,5 +189,54 @@ public class BgItem
 		{
 			g.drawRegion(image, 0, 0, mGraphics.getImageWidth(image), mGraphics.getImageHeight(image), 2, TileMap.pxw - (x + dx + transX), y + dy + transY, StaticObj.TOP_RIGHT);
 		}
+	}
+
+	private bool PaintJoinedTowerPart(mGraphics g, Image half, int left, int top)
+	{
+		if ((TileMap.mapID != 45 && TileMap.mapID != 46) || (idImage != 148 && idImage != 163)
+			|| trans != 0 || !Hud.HudLayout.IsMobileLayout) return false;
+
+		UnityEngine.Texture2D source = half.texture;
+		int halfWidth = half.getWidth();
+		int height = half.getHeight();
+		if (source == null || halfWidth <= 0 || height <= 0 || 2 * (left + halfWidth) != TileMap.pxw
+			|| source.width != halfWidth * mGraphics.zoomLevel || source.height != height * mGraphics.zoomLevel)
+			return false;
+
+		int width = 2 * halfWidth;
+		if (left + width <= GameScr.cmx || left >= GameScr.cmx + GameCanvas.w
+			|| top + height <= GameScr.cmy || top >= GameScr.cmy + GameCanvas.h)
+			return true;
+
+		int slot = idImage == 148 ? 0 : 1;
+		Image joined = joinedTowerImages[slot];
+		if (joined == null || joined.texture == null || towerHalfTextures[slot] != source)
+		{
+			if (!source.isReadable) return false;
+
+			// Mirror the texels before scaling so the safe-area transform sees a single quad.
+			int sourceWidth = source.width;
+			int joinedWidth = 2 * sourceWidth;
+			UnityEngine.Color32[] pixels = source.GetPixels32();
+			var joinedPixels = new UnityEngine.Color32[joinedWidth * source.height];
+			for (int row = 0; row < source.height; row++)
+			{
+				int from = row * sourceWidth;
+				int to = row * joinedWidth;
+				System.Array.Copy(pixels, from, joinedPixels, to, sourceWidth);
+				for (int column = 0; column < sourceWidth; column++)
+					joinedPixels[to + joinedWidth - 1 - column] = pixels[from + column];
+			}
+
+			if (joined != null) UnityEngine.Object.Destroy(joined.texture);
+			joined = Image.createImage(joinedWidth, source.height);
+			joined.texture.SetPixels32(joinedPixels);
+			joined.texture.Apply(false, true);
+			towerHalfTextures[slot] = source;
+			joinedTowerImages[slot] = joined;
+		}
+
+		g.drawImage(joined, left, top, 0);
+		return true;
 	}
 }

@@ -161,6 +161,8 @@ public partial class Panel : IActionListener, IChatable
 
     public static string[] strCauhinh;
 
+    public static string[] strDoHoa;
+
     public static string[] strAccount;
 
     public static string[] strAuto;
@@ -399,6 +401,8 @@ public partial class Panel : IActionListener, IChatable
     public const int TYPE_GAMEINFOSUB = 24;
 
     public const int TYPE_SPEACIALSKILL = 25;
+
+    public const int TYPE_GRAPHICS = 26;
 
     private int pointerDownTime;
 
@@ -1880,6 +1884,9 @@ public partial class Panel : IActionListener, IChatable
                     updateKeyScrollView();
                     break;
                 case 19:
+                    updateKeyOption();
+                    break;
+                case TYPE_GRAPHICS:
                     updateKeyOption();
                     break;
                 case 20:
@@ -3710,6 +3717,9 @@ public partial class Panel : IActionListener, IChatable
             case 19:
                 paintOption(g);
                 break;
+            case TYPE_GRAPHICS:
+                paintGraphics(g);
+                break;
             case 20:
                 paintAccount(g);
                 break;
@@ -5110,6 +5120,13 @@ public partial class Panel : IActionListener, IChatable
             mFont.tahoma_7b_dark.drawString(g, mResources.option, xScroll + wScroll / 2, 59, mFont.CENTER);
             return;
         }
+        if (type == TYPE_GRAPHICS)
+        {
+            g.setColor(13524492);
+            g.fillRect(X + 1, 78, W - 2, 1);
+            mFont.tahoma_7b_dark.drawString(g, "Đồ họa", xScroll + wScroll / 2, 59, mFont.CENTER);
+            return;
+        }
         if (type == 18)
         {
             g.setColor(13524492);
@@ -5689,6 +5706,7 @@ public partial class Panel : IActionListener, IChatable
                 paintMyInfo(g);
                 break;
             case 19:
+            case TYPE_GRAPHICS:
                 SmallImage.drawSmallImage(g, Char.myCharz().avatarz(), X + 25, 50, 0, 33);
                 paintToolInfo(g);
                 break;
@@ -6229,6 +6247,11 @@ public partial class Panel : IActionListener, IChatable
                     cmx = (cmtoX = 0);
                 }
             }
+            else if (type == TYPE_GRAPHICS)
+            {
+                setTypeOption();
+                cmx = (cmtoX = 0);
+            }
             else if (type == 18 || type == 19 || type == 20)
             {
                 setTypeMain();
@@ -6404,6 +6427,9 @@ public partial class Panel : IActionListener, IChatable
                         break;
                     case 19:
                         doFireOption();
+                        break;
+                    case TYPE_GRAPHICS:
+                        doFireGraphics();
                         break;
                     case 20:
                         doFireAccount();
@@ -9026,13 +9052,19 @@ public partial class Panel : IActionListener, IChatable
             return;
         }
         int appearanceIndex = strCauhinh.Length - (Hud.HudLayout.IsMobileLayout ? 1 : 2);
+        int graphicsIndex = appearanceIndex - 1;
+        if (selected == graphicsIndex)
+        {
+            setTypeGraphics();
+            return;
+        }
         if (selected == appearanceIndex)
         {
             OpenInventoryAppearanceSettings();
             return;
         }
         // This PC-only row is appended after all original options; their indices stay intact.
-        if (!Hud.HudLayout.IsMobileLayout && selected == strCauhinh.Length-1)
+        if (!Hud.HudLayout.IsMobileLayout && selected == strCauhinh.Length - 1)
         {
             Hud.CombatPcHud.ToggleKeyLabels();
             SoundMn.gI().getStrOption();
@@ -9060,19 +9092,111 @@ public partial class Panel : IActionListener, IChatable
                 }
                 break;
             case 4:
-                if (Main.isPC)
-                {
-                    GameCanvas.startYesNoDlg("Đổi kích thước màn hình? Game sẽ thoát. Hãy mở lại để áp dụng cấu hình mới.", new Command(mResources.YES, this, 170391, null), new Command(mResources.NO, this, 4005, null));
-                }
-                else
+                if (!Main.isPC)
                 {
                     SoundMn.gI().CaseAnalog();
                 }
                 break;
-            case 5:
-                SoundMn.gI().CaseAnalog();
-                break;
         }
+    }
+
+    public void setTypeGraphics()
+    {
+        type = TYPE_GRAPHICS;
+        setType(0);
+        setTabGraphics();
+        cmx = (cmtoX = 0);
+    }
+
+    private void setTabGraphics()
+    {
+        RefreshGraphicsRows();
+        currentListLength = strDoHoa.Length;
+        ITEM_HEIGHT = 24;
+        selected = (GameCanvas.isTouch ? (-1) : 0);
+        cmyLim = currentListLength * ITEM_HEIGHT - hScroll;
+        if (cmyLim < 0)
+        {
+            cmyLim = 0;
+        }
+        cmy = (cmtoY = 0);
+    }
+
+    private static void RefreshGraphicsRows()
+    {
+        const string on = "[x]   ";
+        const string off = "[  ]   ";
+        GraphicsPreset? preset = GraphicsSettings.CurrentPreset;
+        strDoHoa = new string[7]
+        {
+            (preset == GraphicsPreset.High ? on : off) + "Mức: Cao",
+            (preset == GraphicsPreset.Medium ? on : off) + "Mức: Trung bình",
+            (preset == GraphicsPreset.Low ? on : off) + "Mức: Thấp",
+            (GraphicsSettings.SecondaryBackground ? on : off) + "Lớp nền phụ",
+            (GraphicsSettings.SkillEffects ? on : off) + "Hiệu ứng skill",
+            (GraphicsSettings.HideOtherPlayers ? on : off) + "Ẩn người & pet",
+            (GraphicsSettings.FpsCap ? on : off) + "Giới hạn 30 FPS"
+        };
+    }
+
+    private void paintGraphics(mGraphics g)
+    {
+        if (strDoHoa == null)
+        {
+            RefreshGraphicsRows();
+        }
+        g.setClip(xScroll, yScroll, wScroll, hScroll);
+        g.translate(0, -cmy);
+        for (int i = 0; i < strDoHoa.Length; i++)
+        {
+            int x = xScroll;
+            int num = yScroll + i * ITEM_HEIGHT;
+            int num2 = wScroll - 1;
+            int h = ITEM_HEIGHT - 1;
+            if (num - cmy <= yScroll + hScroll && num - cmy >= yScroll - ITEM_HEIGHT)
+            {
+                g.setColor((i != selected) ? 15196114 : 16383818);
+                g.fillRect(x, num, num2, h);
+                mFont.tahoma_7b_dark.drawString(g, strDoHoa[i], xScroll + 15, num + 6, mFont.LEFT);
+            }
+        }
+        paintScrollArrow(g);
+    }
+
+    private void doFireGraphics()
+    {
+        if (selected < 0)
+        {
+            return;
+        }
+        switch (selected)
+        {
+            case 0:
+                GraphicsSettings.ApplyPreset(GraphicsPreset.High);
+                break;
+            case 1:
+                GraphicsSettings.ApplyPreset(GraphicsPreset.Medium);
+                break;
+            case 2:
+                GraphicsSettings.ApplyPreset(GraphicsPreset.Low);
+                break;
+            case 3:
+                GraphicsSettings.ToggleSecondaryBackground();
+                break;
+            case 4:
+                GraphicsSettings.ToggleSkillEffects();
+                break;
+            case 5:
+                GraphicsSettings.ToggleHideOtherPlayers();
+                break;
+            case 6:
+                GraphicsSettings.ToggleFpsCap();
+                break;
+            default:
+                return;
+        }
+        RefreshGraphicsRows();
+        SoundMn.gI().getStrOption();
     }
 
     public void setTypeAccount()
