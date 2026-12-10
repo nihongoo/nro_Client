@@ -4564,16 +4564,23 @@ public class Controller : IMessageHandler
 		TileMap.loadMainTile();
 		TileMap.loadMap(TileMap.tileID);
         Char player = Char.myCharz();
-        if (player.cy > 10 || teleport3 == 0) {
-            MovePoint spawn = TileMap.ResolveMapEntry(player.cx, player.cy, player.chw, player.chh, !TileMap.isInAirMap());
+        bool airMap = TileMap.isInAirMap();
+        // Arrivals from below use the ascent animation. Snapping first can place them on the exit.
+        bool flyUpOnEntry = airMap && player.cx >= 0 && player.cx < TileMap.pxw
+            && player.cy >= TileMap.pxh - 100 && player.cy < TileMap.pxh
+            && (player.cy >= TileMap.pxh - 48 || !TileMap.IsMapEntryGround(player.cx, player.cy));
+        if (!flyUpOnEntry && (player.cy > 10 || teleport3 == 0)) {
+            MovePoint spawn = TileMap.ResolveMapEntry(player.cx, player.cy, player.chw, player.chh, !airMap);
             player.cx = player.xSd = player.cxFocus = spawn.xEnd;
             player.cy = player.ySd = player.cyFocus = spawn.yEnd;
         }
-        bool grounded = TileMap.IsMapEntryGround(player.cx, player.cy);
+        bool grounded = !flyUpOnEntry && TileMap.IsMapEntryGround(player.cx, player.cy);
         player.currentMovePoint = null;
         player.endMovePointCommand = null;
         player.EndNavigationMotion(grounded);
-        player.statusMe = grounded ? 1 : 4;
+        player.isFlyUp = flyUpOnEntry;
+        player.statusMe = flyUpOnEntry ? 3 : grounded ? 1 : 4;
+        if (flyUpOnEntry) player.cvy = Char.AirMapAscentVelocity;
 
         GameScr.loadCamera(false, (teleport3 != 1) ? (-1) : player.cx, (teleport3 == 0) ? (-1) : 0);
 		Res.outz("LOAD GAMESCR 2");
@@ -4585,10 +4592,9 @@ public class Controller : IMessageHandler
 		Char.myCharz().setMabuHold(false);
 		Char.myCharz().skillPaintRandomPaint = null;
 		GameCanvas.clearAllPointerEvent();
-        player.isFlyUp = !grounded && TileMap.isInAirMap() && player.cy >= TileMap.pxh - 100;
 		GameScr.gI().loadGameScr();
 		GameCanvas.loadBG(TileMap.bgID);
-		Char.isLockKey = false;
+		Char.isLockKey = flyUpOnEntry;
 		Res.outz("cy= " + Char.myCharz().cy + "---------------------------------------------");
 		for (int i = 0; i < Char.myCharz().vEff.size(); i++)
 		{

@@ -105,6 +105,7 @@ public class Char : IMapObject
 
     internal int FlightHorizontalSpeed => cspeed + 1;
     internal const int HeldJumpSpeed = 7, TerminalFallSpeed = 8;
+    internal const int AirMapAscentVelocity = -8;
 
     public int cCriticalFull;
 
@@ -1431,7 +1432,7 @@ public class Char : IMapObject
     {
         if (TileMap.isInAirMap() && cy >= TileMap.pxh - 48)
         {
-            return true;
+            return !isFlyUp;
         }
         if (isTeleport || isUsePlane)
         {
@@ -1906,12 +1907,7 @@ public class Char : IMapObject
                                 }
                                 if (cmtoChar)
                                 {
-                                    GameScr.cmtoX = cx - GameScr.gW2;
-                                    GameScr.cmtoY = cy - GameScr.gH23;
-                                    if (!GameCanvas.isTouchControl)
-                                    {
-                                        GameScr.cmtoX += GameScr.gW6 * cdir;
-                                    }
+                                    GameScr.FollowCamera(cx, cy, cdir);
                                 }
                                 tick = (tick + 1) % 100;
                                 if (!me)
@@ -2472,12 +2468,11 @@ public class Char : IMapObject
                                     if (!me)
                                     {
                                         statusMe = 3;
-                                        cvy = -8;
+                                        cvy = AirMapAscentVelocity;
                                         if (cy <= TileMap.pxh - 240)
                                         {
                                             cvy = 0;
                                             isFlyUp = false;
-                                            cvy = 0;
                                             statusMe = 1;
                                         }
                                     }
@@ -2485,7 +2480,7 @@ public class Char : IMapObject
                                     {
                                         isLockKey = true;
                                         statusMe = 3;
-                                        cvy = -8;
+                                        cvy = AirMapAscentVelocity;
                                         if (cy <= TileMap.pxh - 240)
                                         {
                                             isFlyUp = false;
@@ -5542,9 +5537,11 @@ public class Char : IMapObject
         if (active && cHP <= 0) cHP = 1;
     }
 
+    private bool IsHiddenArenaReferee => !me && charID == -114 && TileMap.mapID == 51 && (cy <= 160 || cy > TileMap.pxh + 100);
+
     public virtual void paint(mGraphics g)
     {
-        if (isHide || (!me && isInvisiblez))
+        if (isHide || (!me && isInvisiblez) || IsHiddenArenaReferee)
         {
             return;
         }
@@ -5556,7 +5553,7 @@ public class Char : IMapObject
                 {
                     return;
                 }
-                if (petFollow != null)
+                if (petFollow != null && !GraphicsSettings.ShouldHideOtherPet(this))
                 {
                     petFollow.paint(g);
                 }
@@ -5632,12 +5629,7 @@ public class Char : IMapObject
             }
             else if (cmtoChar)
             {
-                GameScr.cmtoX = cx - GameScr.gW2;
-                GameScr.cmtoY = cy - GameScr.gH23;
-                if (!GameCanvas.isTouchControl)
-                {
-                    GameScr.cmtoX += GameScr.gW6 * cdir;
-                }
+                GameScr.FollowCamera(cx, cy, cdir);
             }
         }
         else
@@ -6128,7 +6120,7 @@ public class Char : IMapObject
 
     public void paintShadow(mGraphics g)
     {
-        if ((!me && isInvisiblez) || nightVeilActive || isMabuHold || head == InvisibleCostumeHead || leg == 471 || isTeleport || isFlyUp)
+        if ((!me && isInvisiblez) || nightVeilActive || isMabuHold || head == InvisibleCostumeHead || leg == 471 || isTeleport || isFlyUp || IsHiddenArenaReferee || (!me && (cy < -100 || cy > TileMap.pxh + 100)))
         {
             return;
         }
@@ -6497,6 +6489,14 @@ public class Char : IMapObject
         SkillInfoPaint[] array = skillInfoPaint();
         cf = array[indexSkill].status;
         paintCharWithoutSkill(g);
+        if (!GraphicsSettings.ShouldPaintSkillEffects)
+        {
+            eff0 = (eff1 = (eff2 = null));
+            i0 = (i1 = (i2 = 0));
+            dx0 = (dy0 = (dx1 = (dy1 = (dx2 = (dy2 = 0)))));
+            indexSkill++;
+            return;
+        }
         if (cdir == 1)
         {
             if (eff0 != null)

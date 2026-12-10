@@ -16,6 +16,7 @@ public class ScaleGUI
 	private static bool insetWarningLogged;
 	// Device Simulator exposes Screen.safeArea in the Editor, without Android JNI.
 	private static bool UseSafeArea => Application.platform == RuntimePlatform.Android || Application.isEditor;
+	private static bool IsMobileMap => Hud.HudLayout.IsMobileLayout && GameCanvas.currentScreen is GameScr;
 
 	// Android 15 can draw behind gesture navigation even when fullscreen is disabled.
 	// Work in GUI's top-left coordinates; game layout retains its existing logical size.
@@ -23,9 +24,9 @@ public class ScaleGUI
 	{
 		get
 		{
-			if (!UseSafeArea)
+			if (!UseSafeArea || IsMobileMap)
 				return new Rect(0, 0, Screen.width, Screen.height);
-			if (Application.isEditor) systemBarArea = new Rect(0, 0, Screen.width, Screen.height);
+			if (Application.isEditor || Screen.fullScreen) systemBarArea = new Rect(0, 0, Screen.width, Screen.height);
 			else if (Time.realtimeSinceStartup >= nextInsetsRead || insetWidth != Screen.width || insetHeight != Screen.height)
 				ReadSystemBarArea();
 			Rect safe = Screen.safeArea;
@@ -107,10 +108,13 @@ public class ScaleGUI
 		if (UseSafeArea)
 		{
 			Rect viewport = Viewport;
-			Color previousColor = GUI.color;
-			GUI.color = Color.black;
-			GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
-			GUI.color = previousColor;
+			if (viewport.width < Screen.width || viewport.height < Screen.height)
+			{
+				Color previousColor = GUI.color;
+				GUI.color = Color.black;
+				GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
+				GUI.color = previousColor;
+			}
 			GUI.matrix *= Matrix4x4.TRS(new Vector3(viewport.x, viewport.y, 0), Quaternion.identity,
 				new Vector3(viewport.width / WIDTH, viewport.height / HEIGHT, 1));
 			return;

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Assets.src.g;
 using Mod.CuongLe;
@@ -71,6 +72,10 @@ public class GameScr : mScreen, IChatable
     public static int cmxLim;
 
     public static int cmyLim;
+
+    private static bool mobileMapCamera;
+    private static float worldCameraScale = 1f;
+    private static int cameraMinX, cameraMaxX, cameraMinY, cameraMaxY;
 
     public static int gssx;
 
@@ -1784,49 +1789,59 @@ public class GameScr : mScreen, IChatable
         }
         cmxLim = (TileMap.tmw - 1) * TileMap.size - gW;
         cmyLim = (TileMap.tmh - 1) * TileMap.size - gH;
-        if (cx == -1 && cy == -1)
+        mobileMapCamera = !fullmScreen && TileMap.CollisionReady && Hud.HudLayout.IsMobileLayout;
+        int mobileLift = mobileMapCamera ? Mathf.RoundToInt(gH * 0.072f) : 0;
+        if (mobileLift > 0)
+            gH23 = gH * 2 / 3 - mobileLift;
+        // The outer tile columns and bottom row are map borders. Keep them outside
+        // the mobile viewport when the playable area is large enough.
+        cameraMaxX = mobileMapCamera ? Mathf.Max(0, cmxLim) : cmxLim;
+        cameraMinX = mobileMapCamera ? Mathf.Min(TileMap.size, cameraMaxX) : 24;
+        cameraMinY = 0;
+        int extraBottom = 0;
+        if (mobileMapCamera && mobileLift > 0)
         {
-            cmx = (cmtoX = Char.myCharz().cx - gW2 + gW6 * Char.myCharz().cdir);
-            cmy = (cmtoY = Char.myCharz().cy - gH23);
+            MapArtScene art = MapArtScene.Get(TileMap.mapID);
+            extraBottom = art != null
+                ? Mathf.Clamp(Mathf.FloorToInt(art.GroundMaxY) - (TileMap.tmh - 1) * TileMap.size, 0, mobileLift)
+                : mobileLift;
         }
-        else
+        cameraMaxY = mobileMapCamera ? Mathf.Max(0, cmyLim + extraBottom) : cmyLim;
+        worldCameraScale = 1f;
+        bool fitNarrowPlayableWidth = TileMap.mapID == 108 || TileMap.mapID == 102;
+        if (!fullmScreen && (TileMap.mapID == 138 || fitNarrowPlayableWidth))
         {
-            cmx = (cmtoX = cx - gW23 + gW6 * Char.myCharz().cdir);
-            cmy = (cmtoY = cy - gH23);
+            // Keep the outer border tile columns outside the viewport so the playable
+            // walls/exits sit flush with the left and right screen edges.
+            int leftExit = TileMap.size;
+            int rightExit = (TileMap.tmw - 1) * TileMap.size;
+            int playableWidth = rightExit - leftExit;
+            float screenWidth = ScaleGUI.WIDTH / mGraphics.zoomLevel;
+            if (playableWidth > 0 && screenWidth > 0)
+            {
+                worldCameraScale = Mathf.Max(1f, screenWidth / playableWidth);
+                int viewWidth = Mathf.Min(playableWidth, Mathf.CeilToInt(screenWidth));
+                float viewHeight = ScaleGUI.HEIGHT / mGraphics.zoomLevel / worldCameraScale;
+                cameraMinX = leftExit;
+                cameraMaxX = rightExit - viewWidth;
+                int scaledExtraBottom = fitNarrowPlayableWidth ? extraBottom : 0;
+                cameraMaxY = Mathf.Max(0, (TileMap.tmh - 1) * TileMap.size - Mathf.CeilToInt(viewHeight) + scaledExtraBottom);
+                gW2 = viewWidth / 2;
+                int scaledMobileLift = (fitNarrowPlayableWidth && mobileMapCamera) ? Mathf.RoundToInt(viewHeight * 0.072f) : 0;
+                gH23 = Mathf.FloorToInt(viewHeight * 2 / 3) - scaledMobileLift;
+            }
         }
+        Char player = Char.myCharz();
+        bool usePlayerPosition = cx == -1 && cy == -1;
+        cmx = mobileMapCamera
+            ? player.cx - gW2 : (usePlayerPosition ? player.cx - gW2 : cx - gW23) + gW6 * player.cdir;
+        cmy = ((mobileMapCamera || usePlayerPosition) ? player.cy : cy) - gH23;
+        if (mobileMapCamera) cmdx = cmdy = 0;
         firstY = cmy;
-        if (cmx < 24)
-        {
-            cmx = (cmtoX = 24);
-        }
-        if (cmx > cmxLim)
-        {
-            cmx = (cmtoX = cmxLim);
-        }
-        if (cmy < 0)
-        {
-            cmy = (cmtoY = 0);
-        }
-        if (cmy > cmyLim)
-        {
-            cmy = (cmtoY = cmyLim);
-        }
-        gssx = cmx / TileMap.size - 1;
-        if (gssx < 0)
-        {
-            gssx = 0;
-        }
-        gssy = cmy / TileMap.size;
-        gssxe = gssx + gssw;
-        gssye = gssy + gssh;
-        if (gssy < 0)
-        {
-            gssy = 0;
-        }
-        if (gssye > TileMap.tmh - 1)
-        {
-            gssye = TileMap.tmh - 1;
-        }
+        ClampCameraPosition();
+        cmtoX = cmx;
+        cmtoY = cmy;
+        UpdateVisibleTiles();
         TileMap.countx = (gssxe - gssx) * 4;
         if (TileMap.countx > TileMap.tmw)
         {
@@ -1880,6 +1895,44 @@ public class GameScr : mScreen, IChatable
         Hud.HudLayout.Invalidate();
     }
 
+    internal static void FollowCamera(int x, int y, int direction)
+    {
+        cmtoX = x - gW2;
+        cmtoY = y - gH23;
+        if (mobileMapCamera || TileMap.mapID == 138 || TileMap.mapID == 108 || TileMap.mapID == 102)
+        {
+            cmtoX = Mathf.Clamp(cmtoX, cameraMinX, cameraMaxX);
+            cmtoY = Mathf.Clamp(cmtoY, cameraMinY, cameraMaxY);
+        }
+        else if (!GameCanvas.isTouchControl)
+            cmtoX += gW6 * direction;
+    }
+
+    private static int ToWorldCameraOffset(float screenOffset)
+        => Mathf.FloorToInt(screenOffset / worldCameraScale);
+
+    private static void ClampCameraPosition()
+    {
+        cmx = Mathf.Min(Mathf.Max(cmx, cameraMinX), cameraMaxX);
+        cmy = Mathf.Min(Mathf.Max(cmy, cameraMinY), cameraMaxY);
+    }
+
+    private static void UpdateVisibleTiles()
+    {
+        gssx = Mathf.Max(0, cmx / TileMap.size - 1);
+        gssxe = gssx + gssw;
+        int firstRow = cmy / TileMap.size;
+        gssy = Mathf.Max(0, firstRow);
+        gssye = Mathf.Min(firstRow + gssh, TileMap.tmh - 1);
+        if (mobileMapCamera)
+        {
+            gssx = Mathf.Min(gssx, TileMap.tmw);
+            gssxe = Mathf.Min(gssxe, TileMap.tmw);
+            gssy = Mathf.Min(gssy, TileMap.tmh);
+            gssye = Mathf.Clamp(firstRow + gssh, gssy, TileMap.tmh);
+        }
+    }
+
     private static void updateCamera()
     {
         if (isPaintOther)
@@ -1896,39 +1949,9 @@ public class GameScr : mScreen, IChatable
             cmdy += cmvy;
             cmy += cmdy >> 4;
             cmdy &= 15;
-            if (cmx < 24)
-            {
-                cmx = 24;
-            }
-            if (cmx > cmxLim)
-            {
-                cmx = cmxLim;
-            }
-            if (cmy < 0)
-            {
-                cmy = 0;
-            }
-            if (cmy > cmyLim)
-            {
-                cmy = cmyLim;
-            }
+            ClampCameraPosition();
         }
-        gssx = cmx / TileMap.size - 1;
-        if (gssx < 0)
-        {
-            gssx = 0;
-        }
-        gssy = cmy / TileMap.size;
-        gssxe = gssx + gssw;
-        gssye = gssy + gssh;
-        if (gssy < 0)
-        {
-            gssy = 0;
-        }
-        if (gssye > TileMap.tmh - 1)
-        {
-            gssye = TileMap.tmh - 1;
-        }
+        UpdateVisibleTiles();
         TileMap.gssx = (Char.myCharz().cx - 2 * gW) / TileMap.size;
         if (TileMap.gssx < 0)
         {
@@ -3173,11 +3196,6 @@ public class GameScr : mScreen, IChatable
         }
     }
 
-    public bool isVsMap()
-    {
-        return true;
-    }
-
     private void checkDrag()
     {
         if (isAnalog == 1 || gamePad.disableCheckDrag())
@@ -3211,48 +3229,17 @@ public class GameScr : mScreen, IChatable
             if (isChangingCameraMode)
             {
                 Char.myCharz().cmtoChar = false;
-                cmx -= num;
-                cmy -= num2;
-                if (cmx < 24)
-                {
-                    int num3 = (24 - cmx) / 3;
-                    if (num3 != 0)
-                    {
-                        cmx += num - num / num3;
-                    }
-                }
-                if (cmx < (isVsMap() ? 24 : 0))
-                {
-                    cmx = (isVsMap() ? 24 : 0);
-                }
-                if (cmx > cmxLim)
-                {
-                    int num4 = (cmx - cmxLim) / 3;
-                    if (num4 != 0)
-                    {
-                        cmx += num - num / num4;
-                    }
-                }
-                if (cmx > cmxLim + ((!isVsMap()) ? 24 : 0))
-                {
-                    cmx = cmxLim + ((!isVsMap()) ? 24 : 0);
-                }
-                if (cmy < 0)
-                {
-                    int num5 = -cmy / 3;
-                    if (num5 != 0)
-                    {
-                        cmy += num2 - num2 / num5;
-                    }
-                }
-                if (cmy < -((!isVsMap()) ? 24 : 0))
-                {
-                    cmy = -((!isVsMap()) ? 24 : 0);
-                }
-                if (cmy > cmyLim)
-                {
-                    cmy = cmyLim;
-                }
+                cmx -= ToWorldCameraOffset(num);
+                cmy -= ToWorldCameraOffset(num2);
+                int leftResistance = (cameraMinX - cmx) / 3;
+                if (leftResistance > 0) cmx += num - num / leftResistance;
+                cmx = Mathf.Max(cameraMinX, cmx);
+                int rightResistance = (cmx - cameraMaxX) / 3;
+                if (rightResistance > 0) cmx += num - num / rightResistance;
+                cmx = Mathf.Min(cmx, cameraMaxX);
+                int topResistance = (cameraMinY - cmy) / 3;
+                if (topResistance > 0) cmy += num2 - num2 / topResistance;
+                cmy = Mathf.Min(Mathf.Max(cameraMinY, cmy), cameraMaxY);
                 cmtoX = cmx;
                 cmtoY = cmy;
             }
@@ -3293,10 +3280,10 @@ public class GameScr : mScreen, IChatable
                 if (MapNavigation.ChoosingPoint) {
                     ClearPendingMapClick();
                     GameCanvas.clearAllPointerEvent();
-                    MapNavigation.GoTo((int)pointer.x + cmx, (int)pointer.y + cmy);
+                    NavigateToMapPoint(ToWorldCameraOffset(pointer.x) + cmx, ToWorldCameraOffset(pointer.y) + cmy);
                     return;
                 }
-                if (TryNavigateMapTap((int)pointer.x + cmx, (int)pointer.y + cmy)) return;
+                if (TryNavigateMapTap(ToWorldCameraOffset(pointer.x) + cmx, ToWorldCameraOffset(pointer.y) + cmy)) return;
                 if (MapNavigation.FollowingRoute) MapNavigation.Cancel();
             }
         }
@@ -3344,7 +3331,7 @@ public class GameScr : mScreen, IChatable
         // Consume navigation taps before the legacy single/double-click handlers run.
         ClearPendingMapClick();
         if (!checkClickToPopup(x, y) && !checkClipTopChatPopUp(x, y)) {
-            if (entry == null) MapNavigation.GoTo(x, y);
+            if (entry == null) NavigateToMapPoint(x, y);
             else {
                 Char player = Char.myCharz();
                 player.cancelAttack();
@@ -3355,6 +3342,19 @@ public class GameScr : mScreen, IChatable
         }
         GameCanvas.clearAllPointerEvent();
         return true;
+    }
+
+    private static void ClampMapClick(ref int x, ref int y)
+    {
+        if (!mobileMapCamera) return;
+        x = Mathf.Clamp(x, 0, TileMap.pxw - 1);
+        y = Mathf.Clamp(y, 0, TileMap.pxh - 1);
+    }
+
+    private static void NavigateToMapPoint(int x, int y)
+    {
+        ClampMapClick(ref x, ref y);
+        MapNavigation.GoTo(x, y);
     }
 
     // Read-only routing probe for taps on a target through the floating joystick zone.
@@ -3417,8 +3417,8 @@ public class GameScr : mScreen, IChatable
 
     private bool checkSingleClickEarly()
     {
-        int num = GameCanvas.px + cmx;
-        int num2 = GameCanvas.py + cmy;
+        int num = ToWorldCameraOffset(GameCanvas.px) + cmx;
+        int num2 = ToWorldCameraOffset(GameCanvas.py) + cmy;
         Char.myCharz().cancelAttack();
         IMapObject mapObject = findClickToItem(num, num2);
         if (mapObject == null)
@@ -3455,8 +3455,8 @@ public class GameScr : mScreen, IChatable
 
     private void checkDoubleClick()
     {
-        int num = GameCanvas.px + lastClickCMX;
-        int num2 = GameCanvas.py + lastClickCMY;
+        int num = ToWorldCameraOffset(GameCanvas.px) + lastClickCMX;
+        int num2 = ToWorldCameraOffset(GameCanvas.py) + lastClickCMY;
         _ = Char.myCharz().cy;
         if (isLockKey)
         {
@@ -3496,7 +3496,7 @@ public class GameScr : mScreen, IChatable
         }
         else if (!checkClickToPopup(num, num2) && !checkClipTopChatPopUp(num, num2) && !Main.isPC)
         {
-            if (!gamePad.disableClickMove()) MapNavigation.GoTo(num, num2);
+            if (!gamePad.disableClickMove()) NavigateToMapPoint(num, num2);
         }
     }
 
@@ -3548,11 +3548,11 @@ public class GameScr : mScreen, IChatable
 
     private void checkSingleClick()
     {
-        int xClick = GameCanvas.px + lastClickCMX;
-        int yClick = GameCanvas.py + lastClickCMY;
+        int xClick = ToWorldCameraOffset(GameCanvas.px) + lastClickCMX;
+        int yClick = ToWorldCameraOffset(GameCanvas.py) + lastClickCMY;
         if (!isLockKey && !checkClickToPopup(xClick, yClick) && !checkClipTopChatPopUp(xClick, yClick))
         {
-            if (!gamePad.disableClickMove()) MapNavigation.GoTo(xClick, yClick);
+            if (!gamePad.disableClickMove()) NavigateToMapPoint(xClick, yClick);
         }
     }
 
@@ -3566,7 +3566,8 @@ public class GameScr : mScreen, IChatable
         {
             int x = Res.abs(info2.cmx) + info2.info.X - 40;
             int y = Res.abs(info2.cmy) + info2.info.Y;
-            if (inRectangle(xClick - cmx, yClick - cmy, x, y, 200, info2.info.H))
+            if (inRectangle(Mathf.RoundToInt((xClick - cmx) * worldCameraScale),
+                Mathf.RoundToInt((yClick - cmy) * worldCameraScale), x, y, 200, info2.info.H))
             {
                 info2.doClick(10);
                 return true;
@@ -3633,10 +3634,12 @@ public class GameScr : mScreen, IChatable
         {
             return;
         }
+        ClampMapClick(ref xClick, ref yClick);
         Char.myCharz().cancelAttack();
+        int rightEdge = mobileMapCamera ? TileMap.pxw - 1 : TileMap.pxw;
         if (xClick < TileMap.pxw && xClick > TileMap.pxw - 32)
         {
-            Char.myCharz().currentMovePoint = new MovePoint(TileMap.pxw, yClick);
+            Char.myCharz().currentMovePoint = new MovePoint(rightEdge, yClick);
             return;
         }
         if (xClick < 32 && xClick > 0)
@@ -3646,7 +3649,7 @@ public class GameScr : mScreen, IChatable
         }
         if (xClick < TileMap.pxw && xClick > TileMap.pxw - 48)
         {
-            Char.myCharz().currentMovePoint = new MovePoint(TileMap.pxw, yClick);
+            Char.myCharz().currentMovePoint = new MovePoint(rightEdge, yClick);
             return;
         }
         if (xClick < 48 && xClick > 0)
@@ -4581,6 +4584,10 @@ public class GameScr : mScreen, IChatable
 
     public void paintEffect(mGraphics g)
     {
+        if (!GraphicsSettings.ShouldPaintSkillEffects)
+        {
+            return;
+        }
         for (int i = 0; i < Effect2.vEffect2.size(); i++)
         {
             Effect2 effect = (Effect2)Effect2.vEffect2.elementAt(i);
@@ -4589,12 +4596,9 @@ public class GameScr : mScreen, IChatable
                 effect.paint(g);
             }
         }
-        if (!GameCanvas.lowGraphic)
+        for (int j = 0; j < Effect2.vAnimateEffect.size(); j++)
         {
-            for (int j = 0; j < Effect2.vAnimateEffect.size(); j++)
-            {
-                ((Effect2)Effect2.vAnimateEffect.elementAt(j)).paint(g);
-            }
+            ((Effect2)Effect2.vAnimateEffect.elementAt(j)).paint(g);
         }
         for (int k = 0; k < Effect2.vEffect2Outside.size(); k++)
         {
@@ -4604,12 +4608,38 @@ public class GameScr : mScreen, IChatable
 
     public void paintBgItem(mGraphics g, int layer)
     {
+        if (!TileMap.isInAirMap()) return;
+
         if (TileMap.mapID == 48 && layer == 3 && GameCanvas.bgW != null && GameCanvas.bgW[0] != 0)
         {
             for (int i = 0; i < TileMap.pxw / GameCanvas.bgW[0] + 1; i++)
             {
                 g.drawImage(GameCanvas.imgBG[0], i * GameCanvas.bgW[0], TileMap.pxh - GameCanvas.bgH[0] - 70, 0);
             }
+        }
+
+        // Air maps draw their platforms as background items over the hidden collision tiles.
+        for (int i = 0; i < TileMap.vCurrItem.size(); i++)
+        {
+            if (TileMap.vCurrItem.elementAt(i) is BgItem item && item.layer == layer)
+                item.paint(g);
+        }
+    }
+
+    private static void PaintGohanYardProps(mGraphics g)
+    {
+        int grassLevel = TileMap.GetMapV2TerrainTop();
+        for (int i = 0; i < TileMap.vCurrItem.size(); i++)
+        {
+            if (!(TileMap.vCurrItem.elementAt(i) is BgItem item)) continue;
+            // Keep the clearing open around the NPCs. Use two of the original smaller trees.
+            bool smallTree = item.id == 131 && (item.x == 12 * TileMap.size || item.x == 25 * TileMap.size);
+            if (item.id != 129 && item.id != 0 && item.id != 177 && !smallTree) continue;
+            Image image = (Image)BgItem.imgNew.get(item.idImage + string.Empty);
+            if (image?.texture == null || image.getWidth() <= 1 || image.getHeight() <= 1) continue;
+            int x = item.x + item.dx;
+            int y = grassLevel + 6 - image.getHeight();
+            g.drawRegion(image, 0, 0, image.getWidth(), image.getHeight(), item.trans, x, y, 0);
         }
     }
 
@@ -4686,259 +4716,17 @@ public class GameScr : mScreen, IChatable
                 return;
             }
         }
-        GameCanvas.debug("PA2", 1);
-        GameCanvas.paintBGGameScr(g);
-        paint_ios_bg(g);
-        if (isRongThanXuatHien && TileMap.bgID != 3)
+        Matrix4x4 screenMatrix = GUI.matrix;
+        try
         {
-            paintBlackSky(g);
+            if (worldCameraScale > 1f)
+                GUI.matrix = screenMatrix * Matrix4x4.Scale(new Vector3(worldCameraScale, worldCameraScale, 1f));
+            PaintWorld(g);
         }
-        GameCanvas.debug("PA3", 1);
-        if (shock_scr > 0)
+        finally
         {
-            g.translate(-cmx + shock_x[shock_scr % shock_x.Length], -cmy + shock_y[shock_scr % shock_y.Length]);
-            shock_scr--;
+            GUI.matrix = screenMatrix;
         }
-        else
-        {
-            g.translate(-cmx, -cmy);
-        }
-        if (isSuperPower)
-        {
-            int tx = ((GameCanvas.gameTick % 3 != 0) ? (-3) : 3);
-            g.translate(tx, 0);
-        }
-        BackgroudEffect.paintBehindTileAll(g);
-        EffecMn.paintLayer1(g);
-        if (DoHoa.MapLuoi)
-        {
-            TileMap.paintTilemapLuoi(g);
-        }
-        else
-        {
-            TileMap.paintTilemap(g);
-        }
-        TileMap.paintOutTilemap(g);
-        for (int i = 0; i < vCharInMap.size(); i++)
-        {
-            Char obj = (Char)vCharInMap.elementAt(i);
-            if (obj.isMabuHold && TileMap.mapID == 128)
-            {
-                obj.paintHeadWithXY(g, obj.cx, obj.cy, 0);
-            }
-        }
-        if (Char.myCharz().isMabuHold && TileMap.mapID == 128)
-        {
-            Char.myCharz().paintHeadWithXY(g, Char.myCharz().cx, Char.myCharz().cy, 0);
-        }
-        paintBgItem(g, 2);
-        if (Char.myCharz().cmdMenu != null && GameCanvas.isTouch)
-        {
-            if (mScreen.keyTouch == 20)
-            {
-                g.drawImage(imgChat2, Char.myCharz().cmdMenu.x + cmx, Char.myCharz().cmdMenu.y + cmy, mGraphics.HCENTER | mGraphics.VCENTER);
-            }
-            else
-            {
-                g.drawImage(imgChat, Char.myCharz().cmdMenu.x + cmx, Char.myCharz().cmdMenu.y + cmy, mGraphics.HCENTER | mGraphics.VCENTER);
-            }
-        }
-        GameCanvas.debug("PA4", 1);
-        GameCanvas.debug("PA5", 1);
-        BackgroudEffect.paintBackAll(g);
-        EffectManager.lowEffects.paintAll(g);
-        for (int j = 0; j < Effect2.vEffectFeet.size(); j++)
-        {
-            ((Effect2)Effect2.vEffectFeet.elementAt(j)).paint(g);
-        }
-        for (int k = 0; k < Teleport.vTeleport.size(); k++)
-        {
-            ((Teleport)Teleport.vTeleport.elementAt(k)).paintHole(g);
-        }
-        for (int l = 0; l < vNpc.size(); l++)
-        {
-            Npc npc = (Npc)vNpc.elementAt(l);
-            if (npc.cHP > 0)
-            {
-                npc.paintShadow(g);
-            }
-        }
-        for (int m = 0; m < vNpc.size(); m++)
-        {
-            ((Npc)vNpc.elementAt(m)).paint(g);
-        }
-        g.translate(0, GameCanvas.transY);
-        GameCanvas.debug("PA7", 1);
-        GameCanvas.debug("PA8", 1);
-        for (int n = 0; n < vCharInMap.size(); n++)
-        {
-            Char obj2 = null;
-            try
-            {
-                obj2 = (Char)vCharInMap.elementAt(n);
-            }
-            catch (Exception ex)
-            {
-                Cout.LogError("Loi ham paint char gamesc: " + ex.ToString());
-            }
-            if (obj2 != null && (!GameCanvas.panel.isShow || !GameCanvas.panel.isTypeShop()) && obj2.isShadown)
-            {
-                obj2.paintShadow(g);
-            }
-        }
-        Char.myCharz().paintShadow(g);
-        EffecMn.paintLayer2(g);
-        for (int num = 0; num < vMob.size(); num++)
-        {
-            ((Mob)vMob.elementAt(num)).paint(g);
-        }
-        for (int num2 = 0; num2 < Teleport.vTeleport.size(); num2++)
-        {
-            ((Teleport)Teleport.vTeleport.elementAt(num2)).paint(g);
-        }
-        for (int num3 = 0; num3 < vCharInMap.size(); num3++)
-        {
-            Char obj3 = null;
-            try
-            {
-                obj3 = (Char)vCharInMap.elementAt(num3);
-            }
-            catch (Exception)
-            {
-            }
-            if (obj3 != null && (!GameCanvas.panel.isShow || !GameCanvas.panel.isTypeShop()))
-            {
-                obj3.paint(g);
-            }
-        }
-        Char.myCharz().paint(g);
-        if (Char.myCharz().skillPaint != null && Char.myCharz().skillInfoPaint() != null && Char.myCharz().indexSkill < Char.myCharz().skillInfoPaint().Length)
-        {
-            Char.myCharz().paintCharWithSkill(g);
-            Char.myCharz().paintMount2(g);
-        }
-        for (int num4 = 0; num4 < vCharInMap.size(); num4++)
-        {
-            Char obj4 = null;
-            try
-            {
-                obj4 = (Char)vCharInMap.elementAt(num4);
-            }
-            catch (Exception ex3)
-            {
-                Cout.LogError("Loi ham paint char gamescr: " + ex3.ToString());
-            }
-            if (obj4 != null && (!GameCanvas.panel.isShow || !GameCanvas.panel.isTypeShop()) && obj4.skillPaint != null && obj4.skillInfoPaint() != null && obj4.indexSkill < obj4.skillInfoPaint().Length)
-            {
-                obj4.paintCharWithSkill(g);
-                obj4.paintMount2(g);
-            }
-        }
-        for (int num5 = 0; num5 < vItemMap.size(); num5++)
-        {
-            ((ItemMap)vItemMap.elementAt(num5)).paint(g);
-        }
-        g.translate(0, -GameCanvas.transY);
-        GameCanvas.debug("PA9", 1);
-        paintSplash(g);
-        GameCanvas.debug("PA10", 1);
-        GameCanvas.debug("PA11", 1);
-        GameCanvas.debug("PA13", 1);
-        paintEffect(g);
-        paintBgItem(g, 3);
-        for (int num6 = 0; num6 < vNpc.size(); num6++)
-        {
-            ((Npc)vNpc.elementAt(num6)).paintName(g);
-        }
-        EffecMn.paintLayer3(g);
-        for (int num7 = 0; num7 < vNpc.size(); num7++)
-        {
-            Npc npc2 = (Npc)vNpc.elementAt(num7);
-            if (npc2.chatInfo != null)
-            {
-                npc2?.chatInfo.paint(g, npc2.cx, npc2.cy - npc2.ch - GameCanvas.transY, npc2.cdir);
-            }
-        }
-        for (int num8 = 0; num8 < vCharInMap.size(); num8++)
-        {
-            Char obj5 = null;
-            try
-            {
-                obj5 = (Char)vCharInMap.elementAt(num8);
-            }
-            catch (Exception)
-            {
-            }
-            if (obj5 != null && obj5.chatInfo != null)
-            {
-                obj5.chatInfo.paint(g, obj5.cx, obj5.cy - obj5.ch, obj5.cdir);
-            }
-        }
-        if (Char.myCharz().chatInfo != null)
-        {
-            Char.myCharz().chatInfo.paint(g, Char.myCharz().cx, Char.myCharz().cy - Char.myCharz().ch, Char.myCharz().cdir);
-        }
-        EffectManager.mid_2Effects.paintAll(g);
-        EffectManager.midEffects.paintAll(g);
-        BackgroudEffect.paintFrontAll(g);
-        PopUp.paintAll(g);
-        if (TileMap.mapID == 120)
-        {
-            if (percentMabu != 100)
-            {
-                int w = percentMabu * mGraphics.getImageWidth(imgHPLost) / 100;
-                _ = percentMabu;
-                g.drawImage(imgHPLost, TileMap.pxw / 2 - mGraphics.getImageWidth(imgHPLost) / 2, 220, 0);
-                g.setClip(TileMap.pxw / 2 - mGraphics.getImageWidth(imgHPLost) / 2, 220, w, 10);
-                g.drawImage(imgHP, TileMap.pxw / 2 - mGraphics.getImageWidth(imgHPLost) / 2, 220, 0);
-                g.setClip(0, 0, GameCanvas.w, GameCanvas.h);
-            }
-            if (mabuEff)
-            {
-                tMabuEff++;
-                if (GameCanvas.gameTick % 3 == 0)
-                {
-                    EffecMn.addEff(new Effect(19, Res.random(TileMap.pxw / 2 - 50, TileMap.pxw / 2 + 50), 340, 2, 1, -1));
-                }
-                if (GameCanvas.gameTick % 15 == 0)
-                {
-                    EffecMn.addEff(new Effect(18, Res.random(TileMap.pxw / 2 - 5, TileMap.pxw / 2 + 5), Res.random(300, 320), 2, 1, -1));
-                }
-                if (tMabuEff == 100)
-                {
-                    activeSuperPower(TileMap.pxw / 2, 300);
-                }
-                if (tMabuEff == 110)
-                {
-                    tMabuEff = 0;
-                    mabuEff = false;
-                }
-            }
-        }
-        BackgroudEffect.paintFog(g);
-        bool flag = true;
-        for (int num9 = 0; num9 < BackgroudEffect.vBgEffect.size(); num9++)
-        {
-            if (((BackgroudEffect)BackgroudEffect.vBgEffect.elementAt(num9)).typeEff == 0)
-            {
-                flag = false;
-                break;
-            }
-        }
-        if (mGraphics.zoomLevel <= 1 || Main.isIpod || Main.isIphone4)
-        {
-            flag = false;
-        }
-        if (flag)
-        {
-            _ = isRongThanXuatHien;
-        }
-        mSystem.paintFlyText(g);
-        GameCanvas.debug("PA14", 1);
-        GameCanvas.debug("PA15", 1);
-        GameCanvas.debug("PA16", 1);
-        paintArrowPointToNPC(g);
-        GameCanvas.debug("PA17", 1);
         if (!isPaintOther && isPaintRada == 1 && !GameCanvas.panel.isShow)
         {
             paintInfoBar(g);
@@ -5111,7 +4899,10 @@ public class GameScr : mScreen, IChatable
             num23 = 200;
         }
         paintPhuBanBar(g, num22 + GameCanvas.w / 2, 0, num23);
-        EffectManager.hiEffects.paintAll(g);
+        if (GraphicsSettings.ShouldPaintSkillEffects)
+        {
+            EffectManager.hiEffects.paintAll(g);
+        }
         if (nCT_timeBallte > mSystem.currentTimeMillis() && TileMap.mapID == 170 && isPaint_CT && nCT_nBoyBaller / 2 > 0)
         {
             try
@@ -5127,6 +4918,301 @@ public class GameScr : mScreen, IChatable
             _ = mResources.WAIT + "  " + nUSER_CT + "/" + nUSER_MAX_CT;
             mFont.tahoma_7b_dark.drawString(g, mResources.WAIT + "  " + nUSER_CT + "/" + nUSER_MAX_CT, GameCanvas.w - 10, 40, 1);
         }
+    }
+
+    private void PaintWorld(mGraphics g)
+    {
+        GameCanvas.debug("PA2", 1);
+#if UNITY_EDITOR
+        MapArtLiveImport.BeginFrame();
+#endif
+        bool renderedMapV2 = GameCanvas.TryPaintMapBackgroundV2(g, out Vector2 mapViewport, out MapArtScene mapArt);
+        if (!renderedMapV2)
+        {
+            GameCanvas.paintBGGameScr(g);
+            if (GraphicsSettings.ShouldPaintSecondaryBackground)
+            {
+                paint_ios_bg(g);
+            }
+        }
+        else
+        {
+            if (worldCameraScale > 1f)
+                g.setClip(0, 0, Mathf.CeilToInt(mapViewport.x), Mathf.CeilToInt(mapViewport.y));
+            else
+                g.setClip(0, 0, Mathf.FloorToInt(mapViewport.x), Mathf.FloorToInt(mapViewport.y));
+        }
+#if UNITY_EDITOR
+        if (!Char.isLoadingMap && TileMap.CollisionReady)
+            MapArtCameraCapture.Record(renderedMapV2 ? mapViewport : new Vector2(GameCanvas.w, GameCanvas.h));
+        MapArtLiveImport.FinishFrame(renderedMapV2 && mapArt == null);
+#endif
+        if (isRongThanXuatHien && TileMap.bgID != 3)
+        {
+            paintBlackSky(g);
+        }
+        GameCanvas.debug("PA3", 1);
+        if (shock_scr > 0)
+        {
+            int viewX = cmx - shock_x[shock_scr % shock_x.Length];
+            if (TileMap.mapID == 138) viewX = Mathf.Clamp(viewX, cameraMinX, cameraMaxX);
+            g.translate(-viewX, -cmy + shock_y[shock_scr % shock_y.Length]);
+            shock_scr--;
+        }
+        else
+        {
+            g.translate(-cmx, -cmy);
+        }
+        if (isSuperPower)
+        {
+            int tx = ((GameCanvas.gameTick % 3 != 0) ? (-3) : 3);
+            if (TileMap.mapID == 138)
+                tx = Mathf.Clamp(g.getTranslateX() + tx, -cameraMaxX, -cameraMinX) - g.getTranslateX();
+            g.translate(tx, 0);
+        }
+        BackgroudEffect.paintBehindTileAll(g);
+        EffecMn.paintLayer1(g);
+        RectInt? drawTiles = renderedMapV2 ? TileMap.GetViewportTileBounds(g, mapViewport) : (RectInt?)null;
+        if (mapArt != null)
+        {
+            int mapOffsetX = g.getTranslateX() + cmx;
+            int mapOffsetY = g.getTranslateY() - mGraphics.addYWhenOpenKeyBoard + cmy;
+            mapArt.Paint(MapArtScene.Phase.Ground, mapViewport, mapOffsetX, mapOffsetY);
+            if (!DoHoa.MapLuoi)
+            {
+                TileMap.PaintMapArtWaterfalls(mapViewport, mapOffsetX, mapOffsetY, drawTiles);
+                TileMap.PaintGroundItemAuras(g);
+            }
+        }
+        else if (drawTiles.HasValue)
+        {
+            if (TileMap.mapID == GameCanvas.GohanHouseMapId) PaintGohanYardProps(g);
+            TileMap.PaintMapV2Terrain(g, drawTiles.Value, !DoHoa.MapLuoi);
+        }
+        if (DoHoa.MapLuoi)
+        {
+            TileMap.paintTilemapLuoi(g, drawTiles);
+        }
+        else if (mapArt == null)
+        {
+            TileMap.paintTilemap(g, drawTiles);
+        }
+        TileMap.paintOutTilemap(g, drawTiles, mapArt != null && TileMap.mapID == 138);
+        for (int i = 0; i < vCharInMap.size(); i++)
+        {
+            Char obj = (Char)vCharInMap.elementAt(i);
+            if (obj.isMabuHold && TileMap.mapID == 128 && !GraphicsSettings.ShouldHideOtherChar(obj))
+            {
+                obj.paintHeadWithXY(g, obj.cx, obj.cy, 0);
+            }
+        }
+        if (Char.myCharz().isMabuHold && TileMap.mapID == 128)
+        {
+            Char.myCharz().paintHeadWithXY(g, Char.myCharz().cx, Char.myCharz().cy, 0);
+        }
+        if (mapArt == null) paintBgItem(g, 2);
+        if (Char.myCharz().cmdMenu != null && GameCanvas.isTouch)
+        {
+            if (mScreen.keyTouch == 20)
+            {
+                g.drawImage(imgChat2, Char.myCharz().cmdMenu.x + cmx, Char.myCharz().cmdMenu.y + cmy, mGraphics.HCENTER | mGraphics.VCENTER);
+            }
+            else
+            {
+                g.drawImage(imgChat, Char.myCharz().cmdMenu.x + cmx, Char.myCharz().cmdMenu.y + cmy, mGraphics.HCENTER | mGraphics.VCENTER);
+            }
+        }
+        GameCanvas.debug("PA4", 1);
+        GameCanvas.debug("PA5", 1);
+        BackgroudEffect.paintBackAll(g);
+        if (GraphicsSettings.ShouldPaintSkillEffects)
+        {
+            EffectManager.lowEffects.paintAll(g);
+            for (int j = 0; j < Effect2.vEffectFeet.size(); j++)
+            {
+                ((Effect2)Effect2.vEffectFeet.elementAt(j)).paint(g);
+            }
+        }
+        for (int k = 0; k < Teleport.vTeleport.size(); k++)
+        {
+            ((Teleport)Teleport.vTeleport.elementAt(k)).paintHole(g);
+        }
+        for (int l = 0; l < vNpc.size(); l++)
+        {
+            Npc npc = (Npc)vNpc.elementAt(l);
+            if (npc.cHP > 0)
+            {
+                npc.paintShadow(g);
+            }
+        }
+        for (int m = 0; m < vNpc.size(); m++)
+        {
+            ((Npc)vNpc.elementAt(m)).paint(g);
+        }
+        g.translate(0, GameCanvas.transY);
+        GameCanvas.debug("PA7", 1);
+        GameCanvas.debug("PA8", 1);
+        for (int n = 0; n < vCharInMap.size(); n++)
+        {
+            Char obj2 = null;
+            try
+            {
+                obj2 = (Char)vCharInMap.elementAt(n);
+            }
+            catch (Exception ex)
+            {
+                Cout.LogError("Loi ham paint char gamesc: " + ex.ToString());
+            }
+            if (obj2 != null && (!GameCanvas.panel.isShow || !GameCanvas.panel.isTypeShop()) && obj2.isShadown && !GraphicsSettings.ShouldHideOtherChar(obj2))
+            {
+                obj2.paintShadow(g);
+            }
+        }
+        Char.myCharz().paintShadow(g);
+        EffecMn.paintLayer2(g);
+        for (int num = 0; num < vMob.size(); num++)
+        {
+            ((Mob)vMob.elementAt(num)).paint(g);
+        }
+        for (int num2 = 0; num2 < Teleport.vTeleport.size(); num2++)
+        {
+            ((Teleport)Teleport.vTeleport.elementAt(num2)).paint(g);
+        }
+        for (int num3 = 0; num3 < vCharInMap.size(); num3++)
+        {
+            Char obj3 = null;
+            try
+            {
+                obj3 = (Char)vCharInMap.elementAt(num3);
+            }
+            catch (Exception)
+            {
+            }
+            if (obj3 != null && (!GameCanvas.panel.isShow || !GameCanvas.panel.isTypeShop()) && !GraphicsSettings.ShouldHideOtherChar(obj3))
+            {
+                obj3.paint(g);
+            }
+        }
+        Char.myCharz().paint(g);
+        if (Char.myCharz().skillPaint != null && Char.myCharz().skillInfoPaint() != null && Char.myCharz().indexSkill < Char.myCharz().skillInfoPaint().Length)
+        {
+            Char.myCharz().paintCharWithSkill(g);
+            Char.myCharz().paintMount2(g);
+        }
+        for (int num4 = 0; num4 < vCharInMap.size(); num4++)
+        {
+            Char obj4 = null;
+            try
+            {
+                obj4 = (Char)vCharInMap.elementAt(num4);
+            }
+            catch (Exception ex3)
+            {
+                Cout.LogError("Loi ham paint char gamescr: " + ex3.ToString());
+            }
+            if (obj4 != null && (!GameCanvas.panel.isShow || !GameCanvas.panel.isTypeShop()) && !GraphicsSettings.ShouldHideOtherChar(obj4) && obj4.skillPaint != null && obj4.skillInfoPaint() != null && obj4.indexSkill < obj4.skillInfoPaint().Length)
+            {
+                obj4.paintCharWithSkill(g);
+                obj4.paintMount2(g);
+            }
+        }
+        for (int num5 = 0; num5 < vItemMap.size(); num5++)
+        {
+            ((ItemMap)vItemMap.elementAt(num5)).paint(g);
+        }
+        g.translate(0, -GameCanvas.transY);
+        GameCanvas.debug("PA9", 1);
+        if (GraphicsSettings.ShouldPaintSkillEffects)
+        {
+            paintSplash(g);
+        }
+        GameCanvas.debug("PA10", 1);
+        GameCanvas.debug("PA11", 1);
+        GameCanvas.debug("PA13", 1);
+        paintEffect(g);
+        if (mapArt != null)
+            mapArt.Paint(MapArtScene.Phase.Foreground, mapViewport, g.getTranslateX() + cmx,
+                g.getTranslateY() - mGraphics.addYWhenOpenKeyBoard + cmy);
+        else paintBgItem(g, 3);
+        for (int num6 = 0; num6 < vNpc.size(); num6++)
+        {
+            ((Npc)vNpc.elementAt(num6)).paintName(g);
+        }
+        EffecMn.paintLayer3(g);
+        for (int num7 = 0; num7 < vNpc.size(); num7++)
+        {
+            Npc npc2 = (Npc)vNpc.elementAt(num7);
+            if (npc2.chatInfo != null)
+            {
+                npc2?.chatInfo.paint(g, npc2.cx, npc2.cy - npc2.ch - GameCanvas.transY, npc2.cdir);
+            }
+        }
+        for (int num8 = 0; num8 < vCharInMap.size(); num8++)
+        {
+            Char obj5 = null;
+            try
+            {
+                obj5 = (Char)vCharInMap.elementAt(num8);
+            }
+            catch (Exception)
+            {
+            }
+            if (obj5 != null && obj5.chatInfo != null && !GraphicsSettings.ShouldHideOtherChar(obj5))
+            {
+                obj5.chatInfo.paint(g, obj5.cx, obj5.cy - obj5.ch, obj5.cdir);
+            }
+        }
+        if (Char.myCharz().chatInfo != null)
+        {
+            Char.myCharz().chatInfo.paint(g, Char.myCharz().cx, Char.myCharz().cy - Char.myCharz().ch, Char.myCharz().cdir);
+        }
+        if (GraphicsSettings.ShouldPaintSkillEffects)
+        {
+            EffectManager.mid_2Effects.paintAll(g);
+            EffectManager.midEffects.paintAll(g);
+        }
+        BackgroudEffect.paintFrontAll(g);
+        PopUp.paintAll(g);
+        if (TileMap.mapID == 120)
+        {
+            if (percentMabu != 100)
+            {
+                int w = percentMabu * mGraphics.getImageWidth(imgHPLost) / 100;
+                _ = percentMabu;
+                g.drawImage(imgHPLost, TileMap.pxw / 2 - mGraphics.getImageWidth(imgHPLost) / 2, 220, 0);
+                g.setClip(TileMap.pxw / 2 - mGraphics.getImageWidth(imgHPLost) / 2, 220, w, 10);
+                g.drawImage(imgHP, TileMap.pxw / 2 - mGraphics.getImageWidth(imgHPLost) / 2, 220, 0);
+                g.setClip(0, 0, GameCanvas.w, GameCanvas.h);
+            }
+            if (mabuEff)
+            {
+                tMabuEff++;
+                if (GameCanvas.gameTick % 3 == 0)
+                {
+                    EffecMn.addEff(new Effect(19, Res.random(TileMap.pxw / 2 - 50, TileMap.pxw / 2 + 50), 340, 2, 1, -1));
+                }
+                if (GameCanvas.gameTick % 15 == 0)
+                {
+                    EffecMn.addEff(new Effect(18, Res.random(TileMap.pxw / 2 - 5, TileMap.pxw / 2 + 5), Res.random(300, 320), 2, 1, -1));
+                }
+                if (tMabuEff == 100)
+                {
+                    activeSuperPower(TileMap.pxw / 2, 300);
+                }
+                if (tMabuEff == 110)
+                {
+                    tMabuEff = 0;
+                    mabuEff = false;
+                }
+            }
+        }
+        BackgroudEffect.paintFog(g, renderedMapV2 ? mapViewport.x : GameCanvas.w);
+        mSystem.paintFlyText(g);
+        GameCanvas.debug("PA14", 1);
+        GameCanvas.debug("PA15", 1);
+        GameCanvas.debug("PA16", 1);
+        paintArrowPointToNPC(g);
+        GameCanvas.debug("PA17", 1);
     }
 
     private void paintXoSo(mGraphics g)

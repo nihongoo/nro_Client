@@ -1,4 +1,5 @@
 ﻿using System;
+using UnityEngine;
 
 public class TileMap
 {
@@ -528,20 +529,101 @@ public class TileMap
         }
     }
 
-    public static void paintTilemap(mGraphics g)
+    internal static void PaintGroundItemAuras(mGraphics g)
+    {
+        if (!GraphicsSettings.ShouldPaintSecondaryBackground)
+        {
+            return;
+        }
+        for (int i = 0; i < GameScr.vItemMap.size(); i++)
+        {
+            ((ItemMap)GameScr.vItemMap.elementAt(i)).paintAuraItemEff(g);
+        }
+    }
+
+    internal static void PaintMapArtWaterfalls(Vector2 viewport, float offsetX, float offsetY, RectInt? drawTiles = null)
+    {
+        if (Char.isLoadingMap || !GraphicsSettings.ShouldPaintSecondaryBackground)
+        {
+            return;
+        }
+        Texture2D bodyTex = imgWaterfall?.texture;
+        Texture2D topTex = imgTopWaterfall?.texture;
+        if (bodyTex == null && topTex == null)
+        {
+            return;
+        }
+        RectInt visible = GetMapTileBounds(drawTiles);
+        Color previous = GUI.color;
+        GUI.color = Color.white;
+        try
+        {
+            Rect bodySource = default;
+            if (bodyTex != null)
+            {
+                int frames = Mathf.Max(1, Mathf.RoundToInt(bodyTex.height / (float)Mathf.Max(1, bodyTex.width)));
+                int frame = (GameCanvas.gameTick % (frames * 2)) >> 1;
+                float fh = 1f / frames;
+                bodySource = new Rect(0f, 1f - (frame + 1) * fh, 1f, fh);
+            }
+            Rect topSource = default;
+            if (topTex != null)
+            {
+                int frames = Mathf.Max(1, Mathf.RoundToInt(topTex.height / (float)Mathf.Max(1, topTex.width)));
+                int frame = (GameCanvas.gameTick % (frames * 2)) >> 1;
+                float fh = 1f / frames;
+                topSource = new Rect(0f, 1f - (frame + 1) * fh, 1f, fh);
+            }
+            for (int j = visible.xMin; j < visible.xMax; j++)
+            {
+                if (j <= 0 || j >= tmw - 1)
+                {
+                    continue;
+                }
+                for (int k = visible.yMin; k < visible.yMax; k++)
+                {
+                    int type = tileTypeAt(j, k);
+                    if ((type & 0x100) == 256)
+                    {
+                        continue;
+                    }
+                    if ((type & 0x20) == 32)
+                    {
+                        if (bodyTex != null)
+                        {
+                            MapArtScene.DrawGroundRegion(bodyTex, viewport, bodySource,
+                                j * size - GameScr.cmx + offsetX, k * size - GameScr.cmy + offsetY, size, size);
+                        }
+                    }
+                    else if ((type & 0x80) == 128)
+                    {
+                        if (topTex != null)
+                        {
+                            MapArtScene.DrawGroundRegion(topTex, viewport, topSource,
+                                j * size - GameScr.cmx + offsetX, k * size - GameScr.cmy + offsetY, size, size);
+                        }
+                    }
+                }
+            }
+        }
+        finally
+        {
+            GUI.color = previous;
+        }
+    }
+
+    public static void paintTilemap(mGraphics g, RectInt? drawTiles = null)
     {
         if (Char.isLoadingMap)
         {
             return;
         }
         GameScr.gI().paintBgItem(g, 1);
-        for (int i = 0; i < GameScr.vItemMap.size(); i++)
+        PaintGroundItemAuras(g);
+        RectInt visible = GetMapTileBounds(drawTiles);
+        for (int j = visible.xMin; j < visible.xMax; j++)
         {
-            ((ItemMap)GameScr.vItemMap.elementAt(i)).paintAuraItemEff(g);
-        }
-        for (int j = GameScr.gssx; j < GameScr.gssxe; j++)
-        {
-            for (int k = GameScr.gssy; k < GameScr.gssye; k++)
+            for (int k = visible.yMin; k < visible.yMax; k++)
             {
                 if (j == 0 || j == tmw - 1)
                 {
@@ -571,7 +653,6 @@ public class TileMap
                         paintTile(g, num, j * size, k * size, 24, 1);
                         paintTile(g, num, j * size, k * size + 1, 24, 24);
                     }
-                    _ = tileID;
                     if ((tileTypeAt(j, k) & 0x10) == 16)
                     {
                         bx = j * size - GameScr.cmx;
@@ -595,9 +676,11 @@ public class TileMap
                 }
             }
         }
+        // The V2 margin pass draws the visible edge columns and their repeats together.
+        if (drawTiles.HasValue) return;
         if (GameScr.cmx < 24)
         {
-            for (int l = GameScr.gssy; l < GameScr.gssye; l++)
+            for (int l = visible.yMin; l < visible.yMax; l++)
             {
                 int num2 = maps[l * tmw + 1] - 1;
                 if (num2 != -1)
@@ -611,13 +694,89 @@ public class TileMap
             return;
         }
         int num3 = tmw - 2;
-        for (int m = GameScr.gssy; m < GameScr.gssye; m++)
+        for (int m = visible.yMin; m < visible.yMax; m++)
         {
             int num4 = maps[m * tmw + num3] - 1;
             if (num4 != -1)
             {
                 paintTile(g, num4, num3 + 1, m);
             }
+        }
+    }
+
+    internal static RectInt GetViewportTileBounds(mGraphics g, Vector2 viewport)
+    {
+        int x = -g.getTranslateX();
+        int y = mGraphics.addYWhenOpenKeyBoard - g.getTranslateY();
+        int left = Mathf.FloorToInt(x / (float)size);
+        int top = Mathf.FloorToInt(y / (float)size);
+        int right = Mathf.CeilToInt((x + viewport.x) / size);
+        int bottom = Mathf.CeilToInt((y + viewport.y) / size);
+        return new RectInt(left, top, right - left, bottom - top);
+    }
+
+    private static RectInt GetMapTileBounds(RectInt? drawTiles)
+    {
+        if (!drawTiles.HasValue)
+            return new RectInt(GameScr.gssx, GameScr.gssy, GameScr.gssxe - GameScr.gssx, GameScr.gssye - GameScr.gssy);
+        RectInt bounds = drawTiles.Value;
+        int left = Mathf.Clamp(bounds.xMin - 1, 0, tmw);
+        int top = Mathf.Clamp(bounds.yMin - 1, 0, tmh);
+        int right = Mathf.Clamp(bounds.xMax + 1, left, tmw);
+        int bottom = Mathf.Clamp(bounds.yMax + 1, top, tmh);
+        return new RectInt(left, top, right - left, bottom - top);
+    }
+
+    internal static void PaintMapV2Terrain(mGraphics g, RectInt visible, bool includeEdgeColumns)
+    {
+        if (tmw < 3 || tmh < 2 || maps == null || maps.Length < tmw * tmh) return;
+        // The outside marker can be transparent. Use a body tile for the deep ground instead.
+        int deepTile = (tileID == 4 ? 17 : 22) - 1;
+        int deepStart = includeEdgeColumns ? tmh - 1 : tmh;
+        for (int y = Mathf.Max(deepStart, visible.yMin); y < visible.yMax; y++)
+            for (int x = visible.xMin; x < visible.xMax; x++)
+                paintTile(g, deepTile, x, y);
+
+        int leftEnd = Mathf.Min(visible.xMax, includeEdgeColumns ? 1 : 0);
+        int rightStart = Mathf.Max(visible.xMin, includeEdgeColumns ? tmw - 1 : tmw);
+        if (visible.xMin < leftEnd)
+            PaintMapV2Edge(g, visible, visible.xMin, leftEnd, FindMapV2EdgeColumn(false));
+        if (rightStart < visible.xMax)
+            PaintMapV2Edge(g, visible, rightStart, visible.xMax, FindMapV2EdgeColumn(true));
+    }
+
+    internal static int GetMapV2TerrainTop()
+    {
+        if (tmw < 3 || tmh < 2 || maps == null || maps.Length < tmw * tmh) return pxh;
+        int column = FindMapV2EdgeColumn(false);
+        for (int row = 0; row < tmh - 1; row++)
+            if (IsMapV2TerrainTile(maps[row * tmw + column])) return row * size;
+        return pxh;
+    }
+
+    private static int FindMapV2EdgeColumn(bool right)
+    {
+        for (int distance = 1; distance < tmw - 1; distance++)
+        {
+            int column = right ? tmw - 1 - distance : distance;
+            for (int row = 0; row < tmh - 1; row++)
+                if (IsMapV2TerrainTile(maps[row * tmw + column])) return column;
+        }
+        return right ? tmw - 2 : 1;
+    }
+
+    private static bool IsMapV2TerrainTile(int tile)
+        => tile > 0 && tile != (tileID == 4 ? 19 : 39);
+
+    private static void PaintMapV2Edge(mGraphics g, RectInt visible, int left, int right, int sourceColumn)
+    {
+        // Preserve holes below terrain in this column so the scenery remains visible through them.
+        for (int y = Mathf.Max(0, visible.yMin); y < Mathf.Min(tmh - 1, visible.yMax); y++)
+        {
+            int tile = maps[y * tmw + sourceColumn];
+            if (!IsMapV2TerrainTile(tile)) continue;
+            for (int x = left; x < right; x++)
+                paintTile(g, tile - 1, x, y);
         }
     }
 
@@ -630,19 +789,21 @@ public class TileMap
         return false;
     }
 
-    public static void paintOutTilemap(mGraphics g)
+    public static void paintOutTilemap(mGraphics g, RectInt? drawTiles = null, bool extendWaterToEdges = false)
     {
-        if (GameCanvas.lowGraphic)
+        if (!GraphicsSettings.ShouldPaintSecondaryBackground)
         {
             return;
         }
         int num = 0;
-        for (int i = GameScr.gssx; i < GameScr.gssxe; i++)
+        RectInt visible = GetMapTileBounds(drawTiles);
+        for (int i = visible.xMin; i < visible.xMax; i++)
         {
-            for (int j = GameScr.gssy; j < GameScr.gssye; j++)
+            for (int j = visible.yMin; j < visible.yMax; j++)
             {
                 num++;
-                if ((tileTypeAt(i, j) & 0x40) != 64)
+                int waterColumn = extendWaterToEdges && tmw > 2 ? Mathf.Clamp(i, 1, tmw - 2) : i;
+                if ((tileTypeAt(waterColumn, j) & 0x40) != 64)
                 {
                     continue;
                 }
@@ -924,22 +1085,19 @@ public class TileMap
         yWater = 0;
     }
 
-    public static void paintTilemapLuoi(mGraphics g)
+    public static void paintTilemapLuoi(mGraphics g, RectInt? drawTiles = null)
     {
         if (Char.isLoadingMap)
             return;
 
         g.setColor(16711680);
         GameScr.gI().paintBgItem(g, 1);
+        PaintGroundItemAuras(g);
 
-        for (int i = 0; i < GameScr.vItemMap.size(); i++)
+        RectInt visible = GetMapTileBounds(drawTiles);
+        for (int j = visible.xMin; j < visible.xMax; j++)
         {
-            ((ItemMap)GameScr.vItemMap.elementAt(i)).paintAuraItemEff(g);
-        }
-
-        for (int j = GameScr.gssx; j < GameScr.gssxe; j++)
-        {
-            for (int k = GameScr.gssy; k < GameScr.gssye; k++)
+            for (int k = visible.yMin; k < visible.yMax; k++)
             {
                 int tileIndex = k * tmw + j;
                 int px = j * 24;
@@ -980,9 +1138,9 @@ public class TileMap
         }
 
         // Rìa trái
-        if (GameScr.cmx < 24)
+        if (drawTiles.HasValue ? visible.xMin == 0 : GameScr.cmx < 24)
         {
-            for (int l = GameScr.gssy; l < GameScr.gssye; l++)
+            for (int l = visible.yMin; l < visible.yMax; l++)
             {
                 int px = 0;
                 int py = l * 24;
@@ -1004,10 +1162,10 @@ public class TileMap
         }
 
         // Rìa phải
-        if (GameScr.cmx > GameScr.cmxLim)
+        if (drawTiles.HasValue ? visible.xMax == tmw : GameScr.cmx > GameScr.cmxLim)
         {
             int num2 = tmw - 2;
-            for (int m = GameScr.gssy; m < GameScr.gssye; m++)
+            for (int m = visible.yMin; m < visible.yMax; m++)
             {
                 int px = (num2 + 1) * 24;
                 int py = m * 24;

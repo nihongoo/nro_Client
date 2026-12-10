@@ -225,7 +225,7 @@ public class Npc : Char
                 SmallImage.drawSmallImage(g, 265, cx, cy, 0, mGraphics.BOTTOM | mGraphics.HCENTER);
                 if (Char.myCharz().npcFocus != null && Char.myCharz().npcFocus.Equals(this) && ChatPopup.currChatPopup == null)
                 {
-                    g.drawRegion(Mob.imgHP, 0, 0, 9, 6, 0, cx, cy - ch + 4, mGraphics.BOTTOM | mGraphics.HCENTER);
+                    g.drawRegion(Mob.imgHP, 0, 0, 9, 6, 0, cx, cy - 20, mGraphics.BOTTOM | mGraphics.HCENTER);
                 }
                 dyEff = 60;
             }
@@ -369,11 +369,11 @@ public class Npc : Char
         {
             if (Char.myCharz().npcFocus != null && Char.myCharz().npcFocus.Equals(this))
             {
-                mFont.tahoma_7b_yellow.drawString(g, nameIdNPC, cx, cy - ch - mFont.tahoma_7.getHeight() - 5, mFont.CENTER, mFont.tahoma_7_grey);
+                mFont.tahoma_7b_yellow.drawString(g, nameIdNPC, cx, cy - 28 - mFont.tahoma_7.getHeight(), mFont.CENTER, mFont.tahoma_7_grey);
             }
             else
             {
-                mFont.tahoma_7b_yellow.drawString(g, nameIdNPC, cx, cy - ch - 3 - mFont.tahoma_7.getHeight(), mFont.CENTER, mFont.tahoma_7_grey);
+                mFont.tahoma_7b_yellow.drawString(g, nameIdNPC, cx, cy - 21 - mFont.tahoma_7.getHeight(), mFont.CENTER, mFont.tahoma_7_grey);
             }
             dyEff = 60;
         }

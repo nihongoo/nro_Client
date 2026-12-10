@@ -16,8 +16,6 @@ namespace Mod.CuongLe
 
         public static bool isShowMenuVIP = false;
 
-        public static Image imgCheck = GameCanvas.loadImage("/mainImage/myTexture2dcheck.png");
-
         public static Image imgLogo = mSystem.loadImage("/mainImage/logo1E.png");
 
         public static DoHoa getInstance()
@@ -27,10 +25,6 @@ namespace Mod.CuongLe
     			_Instance = new DoHoa();
     		}
     		return _Instance;
-    	}
-
-    	public static void Update()
-    	{
     	}
 
     	public static void Paint(mGraphics g)
@@ -57,6 +51,10 @@ namespace Mod.CuongLe
     			MapLuoi = !MapLuoi;
     			Rms.saveRMSInt("mapLuoi", MapLuoi ? 1 : 0);
     			break;
+            case 6:
+                GameCanvas.mapRendererV2 = !GameCanvas.mapRendererV2;
+                Rms.saveRMSInt("mapRendererV2", GameCanvas.mapRendererV2 ? 1 : 0);
+                break;
     		}
     	}
 
@@ -66,6 +64,7 @@ namespace Mod.CuongLe
     		myVector.addElement(new Command("Logo game: " + (HienThiLogo ? "ON" : "OFF"), getInstance(), 1, null));
     		myVector.addElement(new Command("Background: " + (HienThiBackground ? "ON" : "OFF"), getInstance(), 2, null));
     		myVector.addElement(new Command("Địa hình dạng lưới: " + (MapLuoi ? "ON" : "OFF"), getInstance(), 5, null));
+            myVector.addElement(new Command("Nền map V2: " + (GameCanvas.mapRendererV2 ? "ON" : "OFF"), getInstance(), 6, null));
     		GameCanvas.menu.startAt(myVector, 3);
     	}
 
@@ -74,6 +73,7 @@ namespace Mod.CuongLe
     		HienThiLogo = Rms.loadRMSInt("saveLogo") == 1;
     		HienThiBackground = Rms.loadRMSInt("saveBackground") != 0;
     		MapLuoi = Rms.loadRMSInt("mapLuoi") == 1;
+            GameCanvas.mapRendererV2 = Rms.loadRMSInt("mapRendererV2") != 0;
             DrawFont = mFont.tahoma_7;
         }
 

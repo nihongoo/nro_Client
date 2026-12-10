@@ -941,7 +941,7 @@ public class mGraphics
 	{
 		if (image != null)
 		{
-			drawRegion(image, 0, 0, image.texture.width, image.texture.height, 0, x, y, anchor);
+			_drawRegion(image, 0, 0, image.texture.width, image.texture.height, 0, x * zoomLevel, y * zoomLevel, anchor);
 		}
 	}
 
