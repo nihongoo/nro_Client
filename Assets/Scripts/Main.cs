@@ -76,7 +76,27 @@ public class Main : MonoBehaviour
 
     // Mobile defaults to 30 when targetFrameRate is left unset. Keep a 60 FPS render
     // target without changing FixedUpdate, timeScale or the existing desktop preference.
-    public static int NormalTargetFrameRate => Hud.HudLayout.IsMobileLayout ? 60 : 90;
+    public static int NormalTargetFrameRate
+        => GraphicsSettings.FpsCap ? 30 : (Hud.HudLayout.IsMobileLayout ? 60 : 90);
+
+    public static void ApplyTargetFrameRate()
+    {
+        if (Mod.CuongLe.MainMod.toiUuCPU)
+        {
+            QualitySettings.vSyncCount = 0;
+            Application.targetFrameRate = 10;
+            return;
+        }
+        if (GraphicsSettings.FpsCap || Hud.HudLayout.IsMobileLayout)
+        {
+            QualitySettings.vSyncCount = 0;
+            Application.targetFrameRate = NormalTargetFrameRate;
+        }
+        else
+        {
+            Application.targetFrameRate = NormalTargetFrameRate;
+        }
+    }
 
 	private void Start()
     {
@@ -103,7 +123,7 @@ public class Main : MonoBehaviour
 			isPC = true;
 		}
 		started = true;
-        if (Hud.HudLayout.IsMobileLayout) Application.targetFrameRate = NormalTargetFrameRate;
+        GraphicsSettings.Load();
 		if (isPC)
 		{
 			level = Rms.loadRMSInt("levelScreenKN");
@@ -184,7 +204,7 @@ public class Main : MonoBehaviour
 			isPC = true;
 			if (isPC)
 			{
-				Screen.fullScreen = false;
+				Screen.fullScreen = Application.platform == RuntimePlatform.Android;
 			}
 			if (isWindowsPhone)
 			{

@@ -545,7 +545,7 @@ public class Mob : IMapObject
         {
             EffecMn.addEff(new Effect(41, x, y, 3, 1, 1));
         }
-        if (!GameCanvas.lowGraphic && status != 1 && status != 0 && !GameCanvas.lowGraphic && GameCanvas.gameTick % (15 + mobId * 2) == 0)
+        if (GraphicsSettings.ShouldPaintSkillEffects && status != 1 && status != 0 && GameCanvas.gameTick % (15 + mobId * 2) == 0)
         {
             for (int i = 0; i < GameScr.vCharInMap.size(); i++)
             {
