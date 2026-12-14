@@ -5001,7 +5001,7 @@ public class GameScr : mScreen, IChatable
         for (int i = 0; i < vCharInMap.size(); i++)
         {
             Char obj = (Char)vCharInMap.elementAt(i);
-            if (obj.isMabuHold && TileMap.mapID == 128 && !GraphicsSettings.ShouldHideOtherChar(obj))
+            if (obj.isMabuHold && TileMap.mapID == 128)
             {
                 obj.paintHeadWithXY(g, obj.cx, obj.cy, 0);
             }
@@ -5063,7 +5063,7 @@ public class GameScr : mScreen, IChatable
             {
                 Cout.LogError("Loi ham paint char gamesc: " + ex.ToString());
             }
-            if (obj2 != null && (!GameCanvas.panel.isShow || !GameCanvas.panel.isTypeShop()) && obj2.isShadown && !GraphicsSettings.ShouldHideOtherChar(obj2))
+            if (obj2 != null && (!GameCanvas.panel.isShow || !GameCanvas.panel.isTypeShop()) && obj2.isShadown)
             {
                 obj2.paintShadow(g);
             }
@@ -5088,7 +5088,7 @@ public class GameScr : mScreen, IChatable
             catch (Exception)
             {
             }
-            if (obj3 != null && (!GameCanvas.panel.isShow || !GameCanvas.panel.isTypeShop()) && !GraphicsSettings.ShouldHideOtherChar(obj3))
+            if (obj3 != null && (!GameCanvas.panel.isShow || !GameCanvas.panel.isTypeShop()))
             {
                 obj3.paint(g);
             }
@@ -5110,7 +5110,7 @@ public class GameScr : mScreen, IChatable
             {
                 Cout.LogError("Loi ham paint char gamescr: " + ex3.ToString());
             }
-            if (obj4 != null && (!GameCanvas.panel.isShow || !GameCanvas.panel.isTypeShop()) && !GraphicsSettings.ShouldHideOtherChar(obj4) && obj4.skillPaint != null && obj4.skillInfoPaint() != null && obj4.indexSkill < obj4.skillInfoPaint().Length)
+            if (obj4 != null && (!GameCanvas.panel.isShow || !GameCanvas.panel.isTypeShop()) && obj4.skillPaint != null && obj4.skillInfoPaint() != null && obj4.indexSkill < obj4.skillInfoPaint().Length)
             {
                 obj4.paintCharWithSkill(g);
                 obj4.paintMount2(g);
@@ -5157,7 +5157,7 @@ public class GameScr : mScreen, IChatable
             catch (Exception)
             {
             }
-            if (obj5 != null && obj5.chatInfo != null && !GraphicsSettings.ShouldHideOtherChar(obj5))
+            if (obj5 != null && obj5.chatInfo != null)
             {
                 obj5.chatInfo.paint(g, obj5.cx, obj5.cy - obj5.ch, obj5.cdir);
             }

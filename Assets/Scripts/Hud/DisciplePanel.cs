@@ -205,7 +205,6 @@ public partial class Panel
         if (!available) ClearDiscipleInfo();
         if (InventoryFrameActive && changed) {
             if (!available && currentTabIndex == DiscipleTab) SelectInventoryFrameTab(1);
-            else if (currentTabIndex == 6) setTabTool();
             if (InventoryBagDetailOpen) BuildInventoryDetail();
         }
         HudLayout.Invalidate();
@@ -432,7 +431,7 @@ public partial class Panel
     private void PaintDiscipleSkillDetail(mGraphics g)
     {
         Rect r = HudLayout.GetRect(InventoryFrame.Detail);
-        InventoryFrame.Clip(g, r); InventoryFrame.Rounded(g, r, InventoryFrame.EquipmentBackground);
+        InventoryFrame.PaintDetailBackdrop(g, r);
         Skill skill = DiscipleSkill(discipleSkill);
         int maxScroll = Mathf.Max(0, discipleSkillLines * 12 + 36 - (int)r.height);
         discipleSkillScroll = Mathf.Clamp(discipleSkillScroll, 0, maxScroll);
@@ -466,7 +465,7 @@ public partial class Panel
     {
         if (!discipleLoaded || !Char.myCharz().havePet) return;
         Rect r = HudLayout.GetRect(InventoryFrame.Detail);
-        InventoryFrame.Clip(g, r); InventoryFrame.Rounded(g, r, InventoryFrame.EquipmentBackground);
+        InventoryFrame.PaintDetailBackdrop(g, r);
         int y = 8; Char pet = Char.myPetz();
         DrawDiscipleText(g, r, pet.cName, ref y);
         DrawDiscipleText(g, r, "Tiềm năng: " + NinjaUtil.getMoneys(pet.cTiemNang), ref y);

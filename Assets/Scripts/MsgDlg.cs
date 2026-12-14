@@ -7,6 +7,9 @@ public class MsgDlg : Dialog
 	private int h;
 
 	private int padLeft;
+	private string message;
+	private int messageWidth = -1;
+	private int MessagePadding => System.Math.Max(padLeft, System.Math.Max(mScreen.LeftSoftKeyEdge, GameCanvas.w - mScreen.RightSoftKeyEdge));
 
 	private long time = -1L;
 
@@ -38,7 +41,17 @@ public class MsgDlg : Dialog
 
 	public void setInfo(string info)
 	{
-		this.info = mFont.tahoma_8b.splitFontArray(info, GameCanvas.w - (padLeft * 2 + 20));
+		message = info;
+		messageWidth = -1;
+		LayoutMessage();
+	}
+
+	private void LayoutMessage()
+	{
+		int width = System.Math.Max(2 * mFont.tahoma_8b.getHeight(), GameCanvas.w - (MessagePadding * 2 + 20));
+		if (width == messageWidth) return;
+		messageWidth = width;
+		info = mFont.tahoma_8b.splitFontArray(message ?? string.Empty, width);
 		h = 80;
 		if (this.info.Length >= 5)
 		{
@@ -48,15 +61,10 @@ public class MsgDlg : Dialog
 
 	public void setInfo(string info, Command left, Command center, Command right)
 	{
-		this.info = mFont.tahoma_8b.splitFontArray(info, GameCanvas.w - (padLeft * 2 + 20));
+		setInfo(info);
 		base.left = left;
 		base.center = center;
 		base.right = right;
-		h = 80;
-		if (this.info.Length >= 5)
-		{
-			h = this.info.Length * mFont.tahoma_8b.getHeight() + 20;
-		}
 		if (GameCanvas.isTouch)
 		{
 			if (left != null)
@@ -84,9 +92,11 @@ public class MsgDlg : Dialog
 		g.setClip(0, 0, GameCanvas.w, GameCanvas.h);
 		if (!LoginScr.isContinueToLogin)
 		{
+			LayoutMessage();
 			int num = GameCanvas.h - h - 38;
-			int w = GameCanvas.w - padLeft * 2;
-			GameCanvas.paintz.paintPopUp(padLeft, num, w, h, g);
+			int padding = MessagePadding;
+			int w = GameCanvas.w - padding * 2;
+			GameCanvas.paintz.paintPopUp(padding, num, w, h, g);
 			int num2 = num + (h - info.Length * mFont.tahoma_8b.getHeight()) / 2 - 2;
 			if (isWait)
 			{

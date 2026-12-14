@@ -91,7 +91,10 @@ public class Menu
 	public void startAt(MyVector menuItems, int x, int y)
 	{
 		startAt(menuItems, 0);
-		menuX = x;
+		var safe = Hud.HudLayout.ControlBounds;
+		menuX = safe.width < GameCanvas.w
+			? UnityEngine.Mathf.Clamp(x, (int)safe.xMin, UnityEngine.Mathf.Max((int)safe.xMin, (int)safe.xMax - w))
+			: x;
 		menuY = y;
 		while (menuY + menuH > GameCanvas.h)
 		{
@@ -145,11 +148,9 @@ public class Menu
 				command2.subCaption = mFont.tahoma_7_yellow.splitFontArray(command2.caption, menuW - 10);
 			}
 			menuTemY = new int[menuItems.size()];
-			menuX = (GameCanvas.w - menuItems.size() * menuW) / 2;
-			if (menuX < 1)
-			{
-				menuX = 1;
-			}
+			var safe = Hud.HudLayout.ControlBounds;
+			int availableWidth = (int)safe.width;
+			menuX = (int)safe.xMin + UnityEngine.Mathf.Max(1, (availableWidth - menuItems.size() * menuW) / 2);
 			menuY = GameCanvas.h - menuH - (Paint.hTab + 1) - 1;
 			if (GameCanvas.isTouch)
 			{
@@ -162,7 +163,7 @@ public class Menu
 			}
 			showMenu = true;
 			menuSelectedItem = 0;
-			cmxLim = this.menuItems.size() * menuW - GameCanvas.w;
+			cmxLim = this.menuItems.size() * menuW - availableWidth;
 			if (cmxLim < 0)
 			{
 				cmxLim = 0;
@@ -171,9 +172,9 @@ public class Menu
 			cmx = 0;
 			xc = 50;
 			w = menuItems.size() * menuW - 1;
-			if (w > GameCanvas.w - 2)
+			if (w > availableWidth - 2)
 			{
-				w = GameCanvas.w - 2;
+				w = availableWidth - 2;
 			}
 			if (GameCanvas.isTouch && !Main.isPC)
 			{
@@ -193,6 +194,7 @@ public class Menu
 
 	public void updateMenuKey()
 	{
+		right.x = mScreen.RightSoftKeyEdge - 71;
 		Hud.DeadStateHud.SyncMenu(this);
 		if ((GameScr.gI().activeRongThan && GameScr.gI().isUseFreez) || !showMenu || isScrolling())
 		{
@@ -269,7 +271,7 @@ public class Menu
 		}
 		if (flag)
 		{
-			cmtoX = menuSelectedItem * menuW + menuW - GameCanvas.w / 2;
+			cmtoX = menuSelectedItem * menuW + menuW - (int)Hud.HudLayout.ControlBounds.width / 2;
 			if (cmtoX > cmxLim)
 			{
 				cmtoX = cmxLim;
@@ -449,7 +451,8 @@ public class Menu
 			return;
 		}
 		g.translate(-g.getTranslateX(), -g.getTranslateY());
-		g.setClip(0, 0, GameCanvas.w, GameCanvas.h);
+		var safe = Hud.HudLayout.ControlBounds;
+		g.setClip((int)safe.xMin, 0, (int)safe.width, GameCanvas.h);
 		g.translate(-cmx, 0);
 		for (int i = 0; i < menuItems.size(); i++)
 		{

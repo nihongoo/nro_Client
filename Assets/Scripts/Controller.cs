@@ -128,6 +128,7 @@ public class Controller : IMessageHandler
 			GameCanvas.timeLoading = 15;
             // Custom account packets must be consumed exactly once, before legacy handlers.
             if (msg.command == GuestCredentials.Command) { EmailLinkFlow.Read(msg.reader()); return; }
+            if (msg.command == RememberedAccountFlow.CommandId) { RememberedAccountFlow.Receive(msg.reader()); return; }
             if (msg.command == Notifications.NotificationProtocol.Command && Hud.BuffIconProtocol.TryRead(msg)) return;
             if (msg.command == Notifications.NotificationProtocol.Command && AttackSync.TryRead(msg)) return;
 			Controller2.readMessage(msg);
@@ -6265,7 +6266,6 @@ public class Controller : IMessageHandler
 			{
 				short idHat = msg.reader().readShort();
 				Char.myCharz().idHat = idHat;
-				SoundMn.gI().getStrOption();
 			}
 			else if (b == 2)
 			{

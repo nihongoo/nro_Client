@@ -19,6 +19,8 @@ public class mScreen
 	public static int keyTouch = -1;
 
 	public static int keyMouse = -1;
+	internal static int LeftSoftKeyEdge => (int)Hud.HudLayout.ControlBounds.xMin;
+	internal static int RightSoftKeyEdge => (int)Hud.HudLayout.ControlBounds.xMax;
 
 	public virtual void switchToMe()
 	{
@@ -121,7 +123,7 @@ public class mScreen
 					return true;
 				}
 			}
-			if (GameCanvas.currentDialog.left != null && GameCanvas.isPointerHoldIn(0, GameCanvas.h - cmdH - 5, cmdW, cmdH + 10))
+			if (GameCanvas.currentDialog.left != null && GameCanvas.isPointerHoldIn(LeftSoftKeyEdge, GameCanvas.h - cmdH - 5, cmdW, cmdH + 10))
 			{
 				keyTouch = 0;
 				if (cmd == GameCanvas.currentDialog.left && GameCanvas.isPointerClick && GameCanvas.isPointerJustRelease)
@@ -129,7 +131,7 @@ public class mScreen
 					return true;
 				}
 			}
-			if (GameCanvas.currentDialog.right != null && GameCanvas.isPointerHoldIn(GameCanvas.w - cmdW, GameCanvas.h - cmdH - 5, cmdW, cmdH + 10))
+			if (GameCanvas.currentDialog.right != null && GameCanvas.isPointerHoldIn(RightSoftKeyEdge - cmdW, GameCanvas.h - cmdH - 5, cmdW, cmdH + 10))
 			{
 				keyTouch = 2;
 				if ((cmd == GameCanvas.currentDialog.right || cmd == ChatTextField.gI().right) && GameCanvas.isPointerClick && GameCanvas.isPointerJustRelease)
@@ -140,7 +142,7 @@ public class mScreen
 		}
 		else
 		{
-			if (cmd == GameCanvas.currentScreen.left && GameCanvas.isPointerHoldIn(0, GameCanvas.h - cmdH - 5, cmdW, cmdH + 10))
+			if (cmd == GameCanvas.currentScreen.left && GameCanvas.isPointerHoldIn(LeftSoftKeyEdge, GameCanvas.h - cmdH - 5, cmdW, cmdH + 10))
 			{
 				keyTouch = 0;
 				if (GameCanvas.isPointerClick && GameCanvas.isPointerJustRelease)
@@ -148,7 +150,7 @@ public class mScreen
 					return true;
 				}
 			}
-			if (cmd == GameCanvas.currentScreen.right && GameCanvas.isPointerHoldIn(GameCanvas.w - cmdW, GameCanvas.h - cmdH - 5, cmdW, cmdH + 10))
+			if (cmd == GameCanvas.currentScreen.right && GameCanvas.isPointerHoldIn(RightSoftKeyEdge - cmdW, GameCanvas.h - cmdH - 5, cmdW, cmdH + 10))
 			{
 				keyTouch = 2;
 				if (GameCanvas.isPointerClick && GameCanvas.isPointerJustRelease)

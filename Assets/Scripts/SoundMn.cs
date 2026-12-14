@@ -224,50 +224,6 @@ public class SoundMn
 		}
 	}
 
-	public void getStrOption()
-	{
-		string text = "[x]   ";
-		string text2 = "[  ]   ";
-		if (Main.isPC)
-		{
-			Panel.strCauhinh = new string[4]
-			{
-				(!Char.isPaintAura) ? (text + mResources.aura_off.Trim()) : (text2 + mResources.aura_off.Trim()),
-				(!Char.isPaintAura2) ? (text + mResources.aura_off_2.Trim()) : (text2 + mResources.aura_off_2.Trim()),
-				(!GameCanvas.isPlaySound) ? (text2 + mResources.turnOffSound.Trim()) : (text + mResources.turnOffSound.Trim()),
-				(mGraphics.zoomLevel <= 1) ? (text2 + mResources.x2Screen) : (text + mResources.x1Screen)
-			};
-			AddPcHudLabelOption();
-			return;
-		}
-		string text3 = ((GameScr.isAnalog != 0) ? (text + mResources.turnOffAnalog) : (text2 + mResources.turnOnAnalog));
-		if (!GameCanvas.isTouch)
-		{
-			text3 = "Chat thế giới";
-		}
-		Panel.strCauhinh = new string[5]
-		{
-			(!Char.isPaintAura) ? (text + mResources.aura_off.Trim()) : (text2 + mResources.aura_off.Trim()),
-			(!Char.isPaintAura2) ? (text + mResources.aura_off_2.Trim()) : (text2 + mResources.aura_off_2.Trim()),
-			(!GameCanvas.isPlaySound) ? (text2 + mResources.turnOffSound.Trim()) : (text + mResources.turnOffSound.Trim()),
-			(!GameCanvas.lowGraphic) ? (text2 + mResources.cauhinhthap.Trim()) : (text + mResources.cauhinhthap.Trim()),
-			text3
-		};
-		AddPcHudLabelOption();
-	}
-
-	private static void AddPcHudLabelOption()
-	{
-		int graphicsIndex = Panel.strCauhinh.Length;
-		System.Array.Resize(ref Panel.strCauhinh, graphicsIndex + 2);
-		Panel.strCauhinh[graphicsIndex] = "Đồ họa: " + GraphicsSettings.CurrentPresetLabel;
-		Panel.strCauhinh[graphicsIndex + 1] = "Giao diện";
-		if (Hud.HudLayout.IsMobileLayout) return;
-		int index = Panel.strCauhinh.Length;
-		System.Array.Resize(ref Panel.strCauhinh, index + 1);
-		Panel.strCauhinh[index] = (Hud.CombatPcHud.ShowKeyLabels ? "[x]   " : "[  ]   ") + "Nhãn phím HUD PC";
-	}
-
 	public void HP_MPup()
 	{
 		Sound.playSound(HP_UP, 0.5f);
@@ -337,10 +293,7 @@ public class SoundMn
 			gI().closeSound();
 			Rms.saveRMSInt("isPlaySound", 0);
 		}
-		getStrOption();
 	}
-
-
 
 	public void analogToolOption()
 	{
@@ -356,28 +309,6 @@ public class SoundMn
 			Rms.saveRMSInt("analog", GameScr.isAnalog);
 			GameScr.setSkillBarPosition();
 		}
-		getStrOption();
-	}
-
-    public void CaseAnalog()
-    {
-        if (!GameCanvas.isTouch) WorldChat.WorldChatHud.Open();
-        else if (!Main.isPC) analogToolOption();
-    }
-
-	public void CaseSizeScr()
-	{
-		if (GameCanvas.lowGraphic)
-		{
-			Rms.saveRMSInt("lowGraphic", 0);
-			GameCanvas.startOK(mResources.plsRestartGame, 8885, null);
-		}
-		else
-		{
-			Rms.saveRMSInt("lowGraphic", 1);
-			GameCanvas.startOK(mResources.plsRestartGame, 8885, null);
-		}
-		getStrOption();
 	}
 
 	public void AuraToolOption()
@@ -392,7 +323,6 @@ public class SoundMn
 			Rms.saveRMSInt("isPaintAura", 1);
 			Char.isPaintAura = true;
 		}
-		getStrOption();
 	}
 
 	public void AuraToolOption2()
@@ -407,7 +337,6 @@ public class SoundMn
 			Rms.saveRMSInt("isPaintAura2", 1);
 			Char.isPaintAura2 = true;
 		}
-		getStrOption();
 	}
 
 	public void HatToolOption()

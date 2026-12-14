@@ -741,7 +741,7 @@ public class ServerListScreen : mScreen, IActionListener
 		bigOk = true;
 		cmd[2 + nCmdPlay].caption = mResources.server + ": " + nameServer[ipSelect];
 		center = new Command(string.Empty, this, cmd[selected].idAction, null);
-		cmd[1 + nCmdPlay].caption = mResources.change_account;
+		cmd[1 + nCmdPlay].caption = RememberedAccountFlow.MenuLabel;
 		if (cmd.Length == 4 + nCmdPlay)
 		{
 			cmd[3 + nCmdPlay].caption = mResources.option;
@@ -768,7 +768,7 @@ public class ServerListScreen : mScreen, IActionListener
 		bigOk = true;
 		cmd[2 + nCmdPlay].caption = mResources.server + ": " + nameServer[ipSelect];
 		center = new Command(string.Empty, this, cmd[selected].idAction, null);
-		cmd[1 + nCmdPlay].caption = mResources.change_account;
+		cmd[1 + nCmdPlay].caption = RememberedAccountFlow.MenuLabel;
 		if (cmd.Length == 4 + nCmdPlay)
 		{
 			cmd[3 + nCmdPlay].caption = mResources.option;
@@ -868,6 +868,7 @@ public class ServerListScreen : mScreen, IActionListener
 		}
 		if (idAction == 3)
 		{
+			if (RememberedAccountFlow.TryPlaySavedAccount()) return;
 			Res.outz("toi day");
 			if (GameCanvas.loginScr == null)
 			{
@@ -912,16 +913,14 @@ public class ServerListScreen : mScreen, IActionListener
 		}
 		if (idAction == 6)
 		{
+			RememberedAccountFlow.ResetSession();
 			ipSelect = GameCanvas.menu.menuSelectedItem;
 			selectServer();
 		}
 		if (idAction == 7)
 		{
-			if (GameCanvas.loginScr == null)
-			{
-				GameCanvas.loginScr = new LoginScr();
-			}
-			GameCanvas.loginScr.backToRegister();
+			RememberedAccountFlow.OpenMenu();
+			return;
 		}
 		if (idAction == 8)
 		{

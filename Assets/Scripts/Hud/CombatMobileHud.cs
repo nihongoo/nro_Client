@@ -32,7 +32,7 @@ namespace Hud
             // Broad acquisition zone comes first: visible buttons win if they overlap it.
             HudLayout.Register(JoystickTouch, () => {
                 Rect visible = HudLayout.GetRect(Joystick);
-                return Rect.MinMaxRect(0,Mathf.Min(GameCanvas.hh >> 1,visible.yMin),
+                return Rect.MinMaxRect(HudLayout.ControlBounds.xMin,Mathf.Min(GameCanvas.hh >> 1,visible.yMin),
                     Mathf.Max(GameCanvas.w > 380 ? GameCanvas.hw / 4 * 3 - 20 : GameCanvas.hw,visible.xMax),
                     Mathf.Max(GameCanvas.w > 380 ? GameCanvas.h : GameCanvas.h - 80,visible.yMax));
             },
@@ -59,7 +59,7 @@ namespace Hud
                 },HudLayout.ControlsOrder,() => Visible);
             }
             // Context items keep their own decorative bounds; no target-switch entry/hitbox.
-            HudLayout.Register(ContextBounds, () => HudLayout.Anchor(HorizontalAnchor.Right,VerticalAnchor.Bottom,
+            HudLayout.Register(ContextBounds, () => HudLayout.AnchorControl(HorizontalAnchor.Right,VerticalAnchor.Bottom,
                 DesignUnits(new Vector2(40,40)),DesignUnits(new Vector2(234,100))),
                 HudLayout.ControlsOrder,() => false,false);
             foreach(string context in new[] { "combat.context.dragon-ball", "combat.context.capsule4", "combat.context.capsule3" }) {
@@ -72,7 +72,7 @@ namespace Hud
         {
             float margin = anchor == HorizontalAnchor.Right ? 844 - left - size :
                 anchor == HorizontalAnchor.Center ? left + size / 2f - 422 : left;
-            HudLayout.Register(name, () => HudLayout.Anchor(anchor,VerticalAnchor.Bottom,DesignUnits(new Vector2(size,size)),
+            HudLayout.Register(name, () => HudLayout.AnchorControl(anchor,VerticalAnchor.Bottom,DesignUnits(new Vector2(size,size)),
                 DesignUnits(new Vector2(margin,390-top-size))), HudLayout.ControlsOrder,
                 () => Visible && (name != Joystick || GameScr.isAnalog != 0), blocks);
         }

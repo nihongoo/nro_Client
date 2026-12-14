@@ -410,6 +410,7 @@ public class GameCanvas : IActionListener
 
 	public void initGame()
 	{
+		RememberedAccountFlow.Initialize();
 		MotherCanvas.instance.setChildCanvas(this);
 		w = MotherCanvas.instance.getWidthz();
 		h = MotherCanvas.instance.getHeightz();
@@ -472,10 +473,10 @@ public class GameCanvas : IActionListener
 		borderConnerH = mGraphics.getImageHeight(imgBorder[0]);
 		borderCenterW = mGraphics.getImageWidth(imgBorder[1]);
 		borderCenterH = mGraphics.getImageHeight(imgBorder[1]);
+		GraphicsSettings.Load();
 		int savedLowGraphic = Rms.loadRMSInt("lowGraphic");
 		Panel.graphics = savedLowGraphic;
 		lowGraphic = savedLowGraphic == 1;
-		GraphicsSettings.Load();
 		Char.isPaintAura = Rms.loadRMSInt("isPaintAura") == 1;
 		Char.isPaintAura2 = Rms.loadRMSInt("isPaintAura2") == 1;
 		Res.init();
@@ -525,6 +526,7 @@ public class GameCanvas : IActionListener
 	{
         EmailLinkFlow.Update();
         GuestSwitchFlow.Update();
+        RememberedAccountFlow.Update();
 		Mod.CuongLe.MainMod.ShowAccountManagerNotice();
 		Mod.CuongLe.MainMod.UpdateAccountManager();
 		LoginScr.updateLoginAttempt();
@@ -640,14 +642,14 @@ public class GameCanvas : IActionListener
 				else if (IsGameplayPanelActive)
 				{
 					panel.update();
-					if (isPointer(panel.X, panel.Y, panel.W, panel.H))
+					if (panel.ContainsPanelPointer())
 					{
 						isFocusPanel2 = false;
 					}
 					if (panel2 != null && panel2.isShow)
 					{
 						panel2.update();
-						if (isPointer(panel2.X, panel2.Y, panel2.W, panel2.H))
+						if (panel2.ContainsPanelPointer())
 						{
 							isFocusPanel2 = true;
 						}
@@ -675,15 +677,15 @@ public class GameCanvas : IActionListener
 					{
 						panel2.chatTFUpdateKey();
 					}
-					else if ((isPointer(panel.X, panel.Y, panel.W, panel.H) && panel2 != null) || panel2 == null)
+					else if (panel2 == null || panel.ContainsPanelPointer())
 					{
 						panel.updateKey();
 					}
-					else if (panel2 != null && panel2.isShow && isPointer(panel2.X, panel2.Y, panel2.W, panel2.H))
+					else if (panel2 != null && panel2.isShow && panel2.ContainsPanelPointer())
 					{
 						panel2.updateKey();
 					}
-					if (isPointer(panel.X + panel.W, panel.Y, w - panel.W * 2, panel.H) && isPointerJustRelease && panel.isDoneCombine)
+					if (isPointerJustRelease && panel.isDoneCombine && IsPointerBetweenPanels())
 					{
 						panel.hide();
 					}
@@ -806,6 +808,7 @@ public class GameCanvas : IActionListener
 
 	public static void onSessionReplaced()
 	{
+		RememberedAccountFlow.ResetSession();
 		LoginScr.sessionReplaced = true;
 		LoginScr.finishLoginAttempt();
 		LoginScr.timeLogin = 0;
@@ -827,6 +830,12 @@ public class GameCanvas : IActionListener
 	{
 		if (LoginScr.sessionReplaced || LoginScr.manualLoginRequired) return;
 		if (LoginScr.failLoginAttempt("Mất kết nối tới máy chủ. Kiểm tra mạng rồi thử lại.")) return;
+		if (RememberedAccountFlow.UsesManagedLogin && currentScreen is GameScr)
+		{
+			completeAccountSwitch();
+			startOKDlg("Mất kết nối. Mở danh sách tài khoản đã lưu để vào lại.");
+			return;
+		}
 		if (CustomServerAddress.HandleConnectionFailure("Mất kết nối tới máy chủ.")) return;
 		if (Controller.isConnectionFail)
 		{
@@ -951,6 +960,7 @@ public class GameCanvas : IActionListener
 		if (LoginScr.sessionReplaced) return;
 		if (!Session_ME.gI().isConnected())
 		{
+			if (RememberedAccountFlow.ConnectSelected()) return;
 			Session_ME.gI().connect(GameMidlet.IP, GameMidlet.PORT);
 			CustomServerAddress.ConnectionStarted();
 		}
@@ -1030,6 +1040,7 @@ public class GameCanvas : IActionListener
 
     public void completeAccountSwitch()
 	{
+		RememberedAccountFlow.ResetSession();
 		LoginScr.requireManualLogin();
 		// Cancels endpoint deadlines and advances the network generation before clearing callbacks.
 		CustomServerAddress.CloseConnection();
@@ -2440,7 +2451,14 @@ public class GameCanvas : IActionListener
 		pXYScrollMouse = a;
 		if (IsGameplayPanelActive)
 		{
-			panel.updateScroolMouse(a);
+			if (panel2 != null && panel2.isShow && panel2.PanelInputBounds.Contains(new Vector2(pxMouse, pyMouse)))
+			{
+				panel2.updateScroolMouse(a);
+			}
+			else
+			{
+				panel.updateScroolMouse(a);
+			}
 		}
 	}
 
@@ -2517,6 +2535,16 @@ public class GameCanvas : IActionListener
 			return true;
 		}
 		return false;
+	}
+
+	private static bool IsPointerBetweenPanels()
+	{
+		if (panel2 != null && panel2.isShow && Hud.HudLayout.ControlBounds.width < w)
+		{
+			Rect left = panel.PanelInputBounds, right = panel2.PanelInputBounds;
+			return px > left.xMax && px < right.xMin && py >= 0 && py < h;
+		}
+		return isPointer(panel.X + panel.W, panel.Y, w - panel.W * 2, panel.H);
 	}
 
 	public static void clearKeyPressed()

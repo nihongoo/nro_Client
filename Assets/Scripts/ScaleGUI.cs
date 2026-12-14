@@ -10,47 +10,65 @@ public class ScaleGUI
 	public static float HEIGHT;
 
 	private static List<Matrix4x4> stack = new List<Matrix4x4>();
-	private static Rect systemBarArea;
+	private static Rect windowSafeArea;
 	private static float nextInsetsRead;
 	private static int insetWidth, insetHeight;
+	private static bool insetFullscreen;
 	private static bool insetWarningLogged;
+	private static int hudInsetsFrame = -1;
 	// Device Simulator exposes Screen.safeArea in the Editor, without Android JNI.
 	private static bool UseSafeArea => Application.platform == RuntimePlatform.Android || Application.isEditor;
-	private static bool IsMobileMap => Hud.HudLayout.IsMobileLayout && GameCanvas.currentScreen is GameScr;
 
-	// Android 15 can draw behind gesture navigation even when fullscreen is disabled.
-	// Work in GUI's top-left coordinates; game layout retains its existing logical size.
-	public static Rect Viewport
+	public static Rect Viewport => new Rect(0, 0, Screen.width, Screen.height);
+
+	// Keep the render viewport full-size and pass only the edge padding to HUD layout.
+	internal static void UpdateHudInsets()
 	{
-		get
-		{
-			if (!UseSafeArea || IsMobileMap)
-				return new Rect(0, 0, Screen.width, Screen.height);
-			if (Application.isEditor || Screen.fullScreen) systemBarArea = new Rect(0, 0, Screen.width, Screen.height);
-			else if (Time.realtimeSinceStartup >= nextInsetsRead || insetWidth != Screen.width || insetHeight != Screen.height)
-				ReadSystemBarArea();
-			Rect safe = Screen.safeArea;
-			float left = Mathf.Max(0, Mathf.Max(safe.xMin, systemBarArea.xMin));
-			float bottom = Mathf.Max(0, Mathf.Max(safe.yMin, systemBarArea.yMin));
-			float right = Mathf.Min(Screen.width, Mathf.Min(safe.xMax, systemBarArea.xMax));
-			float top = Mathf.Min(Screen.height, Mathf.Min(safe.yMax, systemBarArea.yMax));
-			if (right <= left || top <= bottom) return new Rect(0, 0, Screen.width, Screen.height);
-			return new Rect(left, Screen.height - top, right - left, top - bottom);
-		}
+		if (hudInsetsFrame == Time.frameCount || !UseSafeArea || !Hud.HudLayout.IsMobileLayout) return;
+		hudInsetsFrame = Time.frameCount;
+		Rect screen = Viewport;
+		if (screen.width <= 0) return;
+		if (!Application.isEditor && (Time.realtimeSinceStartup >= nextInsetsRead
+			|| insetWidth != Screen.width || insetHeight != Screen.height || insetFullscreen != Screen.fullScreen))
+			ReadWindowInsets();
+		Rect safe = FitViewport(screen, Screen.safeArea, Application.isEditor ? screen : windowSafeArea);
+		float logicalPerPixel = GameCanvas.w / screen.width;
+		Hud.HudLayout.SetControlInsets(Mathf.Ceil(safe.xMin * logicalPerPixel),
+			Mathf.Ceil((screen.width - safe.xMax) * logicalPerPixel));
 	}
 
-	private static void ReadSystemBarArea()
+	internal static Rect FitViewport(Rect screen, Rect unitySafeArea, Rect nativeSafeArea)
+	{
+		if (unitySafeArea.width <= 0 || unitySafeArea.height <= 0) unitySafeArea = screen;
+		if (nativeSafeArea.width <= 0 || nativeSafeArea.height <= 0) nativeSafeArea = screen;
+		float left = Mathf.Max(0, Mathf.Max(unitySafeArea.xMin, nativeSafeArea.xMin));
+		float bottom = Mathf.Max(0, Mathf.Max(unitySafeArea.yMin, nativeSafeArea.yMin));
+		float right = Mathf.Min(screen.width, Mathf.Min(unitySafeArea.xMax, nativeSafeArea.xMax));
+		float top = Mathf.Min(screen.height, Mathf.Min(unitySafeArea.yMax, nativeSafeArea.yMax));
+		if (right <= left || top <= bottom) return screen;
+		// Reserve the same space on both landscape edges when a cutout is only on one side.
+		float side = Mathf.Max(left, screen.width - right);
+		if (screen.width > screen.height && side * 2 < screen.width)
+		{
+			left = side;
+			right = screen.width - side;
+		}
+		return new Rect(left, screen.height - top, right - left, top - bottom);
+	}
+
+	private static void ReadWindowInsets()
 	{
 		insetWidth = Screen.width;
 		insetHeight = Screen.height;
+		insetFullscreen = Screen.fullScreen;
 		nextInsetsRead = Time.realtimeSinceStartup + 0.5f;
-		systemBarArea = new Rect(0, 0, Screen.width, Screen.height);
+		windowSafeArea = new Rect(0, 0, insetWidth, insetHeight);
 		try
 		{
+			int sdk;
 			using (AndroidJavaClass version = new AndroidJavaClass("android.os.Build$VERSION"))
-			{
-				if (version.GetStatic<int>("SDK_INT") < 30) return;
-			}
+				sdk = version.GetStatic<int>("SDK_INT");
+			if (sdk < 28) return;
 			using (AndroidJavaClass unity = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
 			using (AndroidJavaObject activity = unity.GetStatic<AndroidJavaObject>("currentActivity"))
 			using (AndroidJavaObject window = activity.Call<AndroidJavaObject>("getWindow"))
@@ -58,23 +76,39 @@ public class ScaleGUI
 			{
 				// When Unity already has a smaller Player window, safeArea is window-relative.
 				// Applying full-window native insets there would reserve the same space twice.
-				if (decor.Call<int>("getWidth") != Screen.width || decor.Call<int>("getHeight") != Screen.height) return;
+				if (decor.Call<int>("getWidth") != insetWidth || decor.Call<int>("getHeight") != insetHeight) return;
 				using (AndroidJavaObject rootInsets = decor.Call<AndroidJavaObject>("getRootWindowInsets"))
-				using (AndroidJavaClass type = new AndroidJavaClass("android.view.WindowInsets$Type"))
 				{
 					if (rootInsets == null) return;
-					using (AndroidJavaObject bars = rootInsets.Call<AndroidJavaObject>("getInsets", type.CallStatic<int>("systemBars")))
+					int left = 0, right = 0, top = 0, bottom = 0;
+					using (AndroidJavaObject cutout = rootInsets.Call<AndroidJavaObject>("getDisplayCutout"))
 					{
-						int left = bars.Get<int>("left"), right = bars.Get<int>("right");
-						int top = bars.Get<int>("top"), bottom = bars.Get<int>("bottom");
-						systemBarArea = new Rect(left, bottom, Screen.width - left - right, Screen.height - top - bottom);
+						if (cutout != null)
+						{
+							left = cutout.Call<int>("getSafeInsetLeft");
+							right = cutout.Call<int>("getSafeInsetRight");
+							top = cutout.Call<int>("getSafeInsetTop");
+							bottom = cutout.Call<int>("getSafeInsetBottom");
+						}
 					}
+					if (!insetFullscreen && sdk >= 30)
+					{
+						using (AndroidJavaClass type = new AndroidJavaClass("android.view.WindowInsets$Type"))
+						using (AndroidJavaObject bars = rootInsets.Call<AndroidJavaObject>("getInsets", type.CallStatic<int>("systemBars")))
+						{
+							left = Mathf.Max(left, bars.Get<int>("left"));
+							right = Mathf.Max(right, bars.Get<int>("right"));
+							top = Mathf.Max(top, bars.Get<int>("top"));
+							bottom = Mathf.Max(bottom, bars.Get<int>("bottom"));
+						}
+					}
+					windowSafeArea = new Rect(left, bottom, insetWidth - left - right, insetHeight - top - bottom);
 				}
 			}
 		}
 		catch (System.Exception ex)
 		{
-			if (!insetWarningLogged) Debug.LogWarning("System bar insets unavailable; using Screen.safeArea (" + ex.GetType().Name + ").");
+			if (!insetWarningLogged) Debug.LogWarning("Android window insets unavailable; using Screen.safeArea (" + ex.GetType().Name + ").");
 			insetWarningLogged = true;
 		}
 	}
@@ -108,13 +142,6 @@ public class ScaleGUI
 		if (UseSafeArea)
 		{
 			Rect viewport = Viewport;
-			if (viewport.width < Screen.width || viewport.height < Screen.height)
-			{
-				Color previousColor = GUI.color;
-				GUI.color = Color.black;
-				GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
-				GUI.color = previousColor;
-			}
 			GUI.matrix *= Matrix4x4.TRS(new Vector3(viewport.x, viewport.y, 0), Quaternion.identity,
 				new Vector3(viewport.width / WIDTH, viewport.height / HEIGHT, 1));
 			return;

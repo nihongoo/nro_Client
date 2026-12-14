@@ -58,7 +58,7 @@ namespace Hud
                     FrameVersion=frameVersion,Potential=character.cTiemNang,Activity=character.cNangdong,DetailOpen=detailOpen,HasBook=hasBook,
                     TitleFont=mFont.tahoma_7b_dark,BlueFont=mFont.tahoma_7b_blue,GreenFont=mFont.tahoma_7_green2,FrameFont=mFont.tahoma_7_yellow};
                 Rect root=HudLayout.GetRect(InventoryFrame.Root),money=HudLayout.GetRect(InventoryFrame.Money);
-                next.Frame=new Rect(InventoryFrame.FrameInset,73,root.width-2*InventoryFrame.FrameInset,Mathf.Max(0,money.y-Gap-73));
+                next.Frame=new Rect(root.x+InventoryFrame.FrameInset,73,root.width-2*InventoryFrame.FrameInset,Mathf.Max(0,money.y-Gap-73));
                 next.Content=InventoryFrame.Inset(next.Frame);
                 next.LineHeight=Mathf.Max(12,Mathf.Max(next.BlueFont.getHeight(),next.GreenFont.getHeight()));
                 next.PotentialTitle="Tiềm năng · "+NinjaUtil.getMoneys(next.Potential);
@@ -490,7 +490,7 @@ public partial class Panel
         if(!SkillDetailOpen)return;
         Rect r=SkillPanelLayout.DetailBounds,upper=SkillPanelLayout.UpperBounds,lower=upper;
         SkillTemplate t=SelectedSkillTemplate;Skill current=CurrentPanelSkill;int level=current?.point??0;
-        InventoryFrame.Clip(g,r);InventoryFrame.PaintSection(g,r,InventoryFrame.EquipmentBackground);
+        InventoryFrame.PaintDetailBackdrop(g,r,InventoryFrame.FrameBorder);
         int slot=SkillTabState.SlotFor(t.id);
         InventoryFrame.Clip(g,upper);
         Rect icon=new Rect(upper.x+1,upper.y+1-skillTopScroll,32,32);

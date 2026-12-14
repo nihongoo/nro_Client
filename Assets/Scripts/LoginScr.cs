@@ -142,6 +142,7 @@ public class LoginScr : mScreen, IActionListener
 	private sbyte pendingLoginType;
 	private bool pendingGuestLogin;
 	private bool editingSwitchedAccount;
+	private bool suppressPasswordSave;
 
 	public static void requireManualLogin()
 	{
@@ -170,6 +171,7 @@ public class LoginScr : mScreen, IActionListener
 			return;
 		}
 		if (isLoggingIn) return;
+		RememberedAccountFlow.ResetSession();
 		isLoggingIn = true;
 		isLogin2 = true;
         EmailLinkFlow.ResetForLogin();
@@ -222,7 +224,11 @@ public class LoginScr : mScreen, IActionListener
 		{
 			screen.loginStage = 2;
 			screen.stageStarted = Environment.TickCount;
-			if (screen.pendingGuestLogin) Service.gI().guestLogin(GuestCredentials.GetSecret(), GuestCredentials.GetDevice());
+			if (RememberedAccountFlow.IsResuming)
+			{
+				if (!RememberedAccountFlow.SendSelectedToken()) failLoginAttempt("Không đọc được phiên đăng nhập đã lưu.");
+			}
+			else if (screen.pendingGuestLogin) Service.gI().guestLogin(GuestCredentials.GetSecret(), GuestCredentials.GetDevice());
 			else Service.gI().login(screen.pendingUser, screen.pendingPassword, GameMidlet.VERSION, screen.pendingLoginType);
 			screen.pendingPassword = null;
 		}
@@ -238,6 +244,7 @@ public class LoginScr : mScreen, IActionListener
 	public static bool failLoginAttempt(string message)
 	{
 		if (!isLoggingIn) return false;
+		RememberedAccountFlow.LoginFailure();
 		LoginScr screen = GameCanvas.loginScr;
 		Session_ME.gI().close();
 		Session_ME.gI().clearSendingMessage();
@@ -455,6 +462,7 @@ public class LoginScr : mScreen, IActionListener
 	public void prepareAccountSwitch()
 	{
 		editingSwitchedAccount = true;
+		suppressPasswordSave = false;
 		isLogin2 = false;
 		isRes = false;
 		tfUser.setText(string.Empty);
@@ -464,6 +472,33 @@ public class LoginScr : mScreen, IActionListener
 		cmdOK.caption = "Lưu";
 		center = cmdOK;
 		left = cmdMenu;
+	}
+
+	internal void prepareRememberedAccountEntry(string username)
+	{
+		editingSwitchedAccount = false;
+		suppressPasswordSave = true;
+		isLogin2 = false;
+		tfUser.setText(username ?? string.Empty);
+		tfPass.setText(string.Empty);
+		cmdOK.caption = mResources.OK;
+		center = cmdOK;
+		focusLoginField(string.IsNullOrEmpty(username));
+	}
+
+	internal void startRememberedLogin()
+	{
+		if (!allowLoginFromPlayButton() || isLoggingIn) return;
+		sessionReplaced = false;
+		isLogin2 = false;
+		GuestCredentials.BeginLogin();
+		isLoggingIn = true;
+		pendingGuestLogin = false;
+		loginStage = 1;
+		stageStarted = Environment.TickCount;
+		Main.isMiniApp = true;
+		if (!Session_ME.gI().isConnected() && !Session_ME.connecting) RememberedAccountFlow.ConnectSelected();
+		GameCanvas.startWaitDlg();
 	}
 
 	public void setUserPass()
@@ -487,6 +522,7 @@ public class LoginScr : mScreen, IActionListener
 	protected void doMenu()
 	{
 		MyVector myVector = new MyVector();
+		myVector.addElement(new Command(RememberedAccountFlow.MenuLabel, this, 2104, null));
 		if (GameMidlet.HasAccountWebPage(GameMidlet.RegistrationUrl))
 			myVector.addElement(new Command("Đăng ký trên web", this, 2004, null));
 		if (!isLogin2)
@@ -591,6 +627,11 @@ public class LoginScr : mScreen, IActionListener
 			return;
 		}
 		if (isLoggingIn || timeLogin > 0) return;
+		if (RememberedAccountFlow.IsResuming)
+		{
+			startRememberedLogin();
+			return;
+		}
         if (isLogin2 || (GameCanvas.currentScreen != this && GuestCredentials.HasToken
                 && (GuestCredentials.Preferred || string.IsNullOrEmpty(Rms.loadRMSString("acc"))))) { doGuestLogin(); return; }
         EmailLinkFlow.ResetForLogin();
@@ -651,6 +692,11 @@ public class LoginScr : mScreen, IActionListener
 
 	public void savePass()
 	{
+		if (suppressPasswordSave)
+		{
+			tfPass.setText(string.Empty);
+			return;
+		}
 		if (isCheck)
 		{
 			Rms.saveRMSInt("check", 1);
@@ -1041,6 +1087,9 @@ public class LoginScr : mScreen, IActionListener
 		if (isLoggingIn && (idAction == 2008 || idAction == 2102)) return;
 		switch (idAction)
 		{
+		case 2104:
+			RememberedAccountFlow.OpenMenu();
+			break;
 		case 13:
 			switch (mSystem.clientType)
 			{
@@ -1081,6 +1130,7 @@ public class LoginScr : mScreen, IActionListener
 			break;
 		}
 		case 1004:
+			RememberedAccountFlow.ResetSession();
 			ServerListScreen.doUpdateServer();
 			GameCanvas.serverScreen.switchToMe();
 			break;
@@ -1143,8 +1193,11 @@ public class LoginScr : mScreen, IActionListener
 			}
 			if (!allowLoginFromPlayButton()) return;
 			sessionReplaced = false;
-			Rms.saveRMSString("acc", tfUser.getText().Trim());
-			Rms.saveRMSString("pass", tfPass.getText().Trim());
+			if (!suppressPasswordSave)
+			{
+				Rms.saveRMSString("acc", tfUser.getText().Trim());
+				Rms.saveRMSString("pass", tfPass.getText().Trim());
+			}
 			isLogin2 = false;
 			doLogin();
 			break;

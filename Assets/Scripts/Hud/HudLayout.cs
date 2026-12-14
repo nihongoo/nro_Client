@@ -7,8 +7,7 @@ namespace Hud
     public enum HorizontalAnchor { Left, Center, Right }
     public enum VerticalAnchor { Top, Center, Bottom }
 
-    // All rectangles are game logical coordinates, not physical pixels. ScaleGUI already
-    // applies the safe-area viewport to rendering/pointers; do not subtract its insets again.
+    // All rectangles are in game coordinates. Controls can opt into the device's edge padding.
     public static class HudLayout
     {
         public const string WorldBar = "world-chat.bar", ChatButton = "chat.button", Bell = "notification.bell";
@@ -32,6 +31,7 @@ namespace Hud
         internal static long FrameId => frameId;
         internal static long StateGeneration => stateGeneration;
         private static int width = -1, height, zoom, keyboardY;
+        private static float controlLeft, controlRight;
         private static RuntimePlatform platform;
 
         // Device.Application reports the simulated Android/iOS platform in Device Simulator.
@@ -42,6 +42,14 @@ namespace Hud
         }}
         public static Vector2 DesignReference => IsMobileLayout ? new Vector2(844, 390) : new Vector2(1280, 720);
         public static Rect ScreenBounds => new Rect(0, 0, GameCanvas.w, GameCanvas.h);
+        internal static Rect ControlBounds => IsMobileLayout ? Inset(controlLeft, 0, controlRight, 0) : ScreenBounds;
+        internal static void SetControlInsets(float left, float right)
+        {
+            if (controlLeft == left && controlRight == right) return;
+            controlLeft = left;
+            controlRight = right;
+            Invalidate();
+        }
         internal static bool IsPlayerDead => Char.myCharz().meDead || Char.myCharz().cHP <= 0
             || Char.myCharz().statusMe == 5 || Char.myCharz().statusMe == 14;
 
@@ -57,11 +65,37 @@ namespace Hud
             return pixels * Mathf.Min(GameCanvas.w / reference.x, GameCanvas.h / reference.y);
         }
         public static Rect Anchor(HorizontalAnchor horizontal, VerticalAnchor vertical, Vector2 size, Vector2 margin)
+            => AnchorIn(ScreenBounds, horizontal, vertical, size, margin);
+
+        internal static Rect AnchorControl(HorizontalAnchor horizontal, VerticalAnchor vertical, Vector2 size, Vector2 margin)
+            => AnchorIn(ControlBounds, horizontal, vertical, size, margin);
+
+        // Only the frame art fills the edge padding. The original rectangle still owns input and content.
+        internal static Rect PanelBackdrop(Rect panel, HorizontalAnchor edge)
         {
-            float x = horizontal == HorizontalAnchor.Left ? margin.x : horizontal == HorizontalAnchor.Right
-                ? GameCanvas.w - size.x - margin.x : (GameCanvas.w - size.x) / 2f + margin.x;
-            float y = vertical == VerticalAnchor.Top ? margin.y : vertical == VerticalAnchor.Bottom
-                ? GameCanvas.h - size.y - margin.y : (GameCanvas.h - size.y) / 2f + margin.y;
+            if (panel.width <= 0 || panel.height <= 0) return panel;
+            Rect screen = ScreenBounds, safe = ControlBounds;
+            if (edge == HorizontalAnchor.Left && safe.xMin > screen.xMin && panel.xMin > screen.xMin)
+                return Rect.MinMaxRect(screen.xMin, panel.yMin, panel.xMax, panel.yMax);
+            if (edge == HorizontalAnchor.Right && safe.xMax < screen.xMax && panel.xMax < screen.xMax)
+                return Rect.MinMaxRect(panel.xMin, panel.yMin, screen.xMax, panel.yMax);
+            return panel;
+        }
+
+        internal static Rect DockPanel(HorizontalAnchor edge, int preferredWidth, bool paired)
+        {
+            Rect safe = ControlBounds;
+            float available = paired ? (safe.width - 4) / 2 : safe.width;
+            float width = Mathf.Max(0, Mathf.Min(preferredWidth, (int)available));
+            return AnchorIn(safe, edge, VerticalAnchor.Top, new Vector2(width, safe.height), Vector2.zero);
+        }
+
+        private static Rect AnchorIn(Rect area, HorizontalAnchor horizontal, VerticalAnchor vertical, Vector2 size, Vector2 margin)
+        {
+            float x = horizontal == HorizontalAnchor.Left ? area.xMin + margin.x : horizontal == HorizontalAnchor.Right
+                ? area.xMax - size.x - margin.x : area.xMin + (area.width - size.x) / 2f + margin.x;
+            float y = vertical == VerticalAnchor.Top ? area.yMin + margin.y : vertical == VerticalAnchor.Bottom
+                ? area.yMax - size.y - margin.y : area.yMin + (area.height - size.y) / 2f + margin.y;
             return new Rect(x, y, Mathf.Max(0, size.x), Mathf.Max(0, size.y));
         }
         public static Rect Inset(float left, float top, float right, float bottom) =>

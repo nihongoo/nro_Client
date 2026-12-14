@@ -91,10 +91,10 @@ namespace Notifications
                         Mathf.Max(HudLayout.PixelsToLogical(420), MeasureTextWidth() + Padding * 2 + Gap * 2 + 2)));
             }
             float width = panelWidth;
-            Rect bounds = HudLayout.Anchor(HorizontalAnchor.Right, VerticalAnchor.Top,
+            Rect bounds = HudLayout.AnchorControl(HorizontalAnchor.Right, VerticalAnchor.Top,
                 new Vector2(width, GameCanvas.h), Vector2.zero);
             float progress = IsOpen ? Mathf.Clamp01((AnimationNow - openedAt) / (float)SlideMilliseconds) : 0;
-            bounds.x += Mathf.Round(width * (1 - progress));
+            bounds.x += Mathf.Round((GameCanvas.w - bounds.x) * (1 - progress));
             return bounds;
         }
 
@@ -412,10 +412,10 @@ namespace Notifications
             g.translate(-tx, -ty); Clip(g, screen);
             try {
                 g.setColor(0, 0.55f); g.fillRect((int)screen.x, (int)screen.y, (int)screen.width, (int)screen.height);
-                NotificationSkin.PaintFrame(g, (int)panel.x, (int)panel.y, (int)panel.width, (int)panel.height, false);
-                // Intersect clips with ScreenBounds during the slide, so text/buttons never
-                // render in the adjacent safe-area margin outside the game's viewport.
-                Clip(g, Intersection(panel, screen));
+                Rect backdrop = HudLayout.PanelBackdrop(panel, HorizontalAnchor.Right);
+                NotificationSkin.PaintFrame(g, (int)backdrop.x, (int)backdrop.y, (int)backdrop.width, (int)backdrop.height, false);
+                Rect panelClip = Intersection(panel, screen);
+                Clip(g, panelClip);
                 if (Hovered(CloseButton)) { g.setColor(12052656); g.fillRect((int)close.x, (int)close.y, (int)close.width, (int)close.height); }
                 g.drawImage(NotificationSkin.CloseIcon, (int)close.center.x, (int)close.center.y, 3);
                 // The game font paints an outline at x-1. Leave a gutter before its first
@@ -424,7 +424,7 @@ namespace Notifications
                 TitleFont.drawString(g, "Thông báo", (int)content.x + Gap, (int)close.center.y - TitleFont.getHeight() / 2, 0);
                 for (int i = 0; i < TabKeys.Length; i++) {
                     Rect bounds = HudLayout.GetRect(TabKeys[i]);
-                    Clip(g, Intersection(panel, screen));
+                    Clip(g, panelClip);
                     NotificationSkin.PaintFrame(g, (int)bounds.x, (int)bounds.y, (int)bounds.width, (int)bounds.height, i == tab || Hovered(TabKeys[i]));
                     Clip(g, Intersection(bounds, screen));
                     (i == tab ? mFont.tahoma_7_green2 : mFont.tahoma_7_grey).drawString(g, TabLabels[i],

@@ -11,19 +11,20 @@ public static class GraphicsSettings
 {
     private const string KeyInitialized = "gfx_init";
     private const string KeySecondaryBg = "gfx_bg";
+    private const string KeyLegacyBackground = "saveBackground";
     private const string KeySkillEffects = "gfx_fx";
-    private const string KeyHideOtherPlayers = "gfx_hide_other";
     private const string KeyFpsCap = "gfx_fps_cap";
+    private const string KeyLowGraphic = "lowGraphic";
 
     private static bool loaded;
 
     public static bool SecondaryBackground { get; private set; } = true;
     public static bool SkillEffects { get; private set; } = true;
-    public static bool HideOtherPlayers { get; private set; } = false;
     public static bool FpsCap { get; private set; } = false;
+    public static bool PendingLowGraphic { get; private set; } = false;
 
     public static bool ShouldPaintSecondaryBackground
-        => SecondaryBackground && Mod.CuongLe.DoHoa.HienThiBackground && !GameCanvas.lowGraphic;
+        => SecondaryBackground && !GameCanvas.lowGraphic;
 
     public static bool ShouldPaintSkillEffects
         => SkillEffects && !GameCanvas.lowGraphic;
@@ -32,11 +33,11 @@ public static class GraphicsSettings
     {
         get
         {
-            if (SecondaryBackground && SkillEffects && !HideOtherPlayers && !FpsCap)
+            if (!PendingLowGraphic && SecondaryBackground && SkillEffects && !FpsCap)
                 return GraphicsPreset.High;
-            if (!SecondaryBackground && SkillEffects && !HideOtherPlayers && !FpsCap)
+            if (!PendingLowGraphic && !SecondaryBackground && SkillEffects && !FpsCap)
                 return GraphicsPreset.Medium;
-            if (!SecondaryBackground && !SkillEffects && HideOtherPlayers && FpsCap)
+            if (PendingLowGraphic && !SecondaryBackground && !SkillEffects && FpsCap)
                 return GraphicsPreset.Low;
             return null;
         }
@@ -65,16 +66,21 @@ public static class GraphicsSettings
         if (loaded) return;
         loaded = true;
 
+        bool savedLow = Rms.loadRMSInt(KeyLowGraphic) == 1;
+        bool legacyBackgroundEnabled = Rms.loadRMSInt(KeyLegacyBackground) != 0;
         if (Rms.loadRMSInt(KeyInitialized) == 1)
         {
-            SecondaryBackground = Rms.loadRMSInt(KeySecondaryBg) != 0;
+            PendingLowGraphic = savedLow;
+            SecondaryBackground = Rms.loadRMSInt(KeySecondaryBg) != 0 && legacyBackgroundEnabled;
             SkillEffects = Rms.loadRMSInt(KeySkillEffects) != 0;
-            HideOtherPlayers = Rms.loadRMSInt(KeyHideOtherPlayers) == 1;
             FpsCap = Rms.loadRMSInt(KeyFpsCap) == 1;
         }
         else
         {
-            ApplyPresetValues(DetectDefaultPreset());
+            GraphicsPreset initial = savedLow ? GraphicsPreset.Low : DetectDefaultPreset();
+            ApplyPresetValues(initial);
+            SecondaryBackground = SecondaryBackground && legacyBackgroundEnabled;
+            Rms.saveRMSInt(KeyLowGraphic, PendingLowGraphic ? 1 : 0);
             Save();
         }
 
@@ -111,19 +117,24 @@ public static class GraphicsSettings
     public static void ApplyPreset(GraphicsPreset preset)
     {
         loaded = true;
+        bool targetLow = preset == GraphicsPreset.Low;
+        bool restartRequired = targetLow != GameCanvas.lowGraphic;
+
         ApplyPresetValues(preset);
-        Mod.CuongLe.DoHoa.HienThiBackground = SecondaryBackground;
-        Rms.saveRMSInt("saveBackground", SecondaryBackground ? 1 : 0);
+        Rms.saveRMSInt(KeyLowGraphic, PendingLowGraphic ? 1 : 0);
         Save();
         Main.ApplyTargetFrameRate();
+
+        if (restartRequired)
+        {
+            GameCanvas.startOK(mResources.plsRestartGame, 8885, null);
+        }
     }
 
     public static void ToggleSecondaryBackground()
     {
         loaded = true;
         SecondaryBackground = !SecondaryBackground;
-        Mod.CuongLe.DoHoa.HienThiBackground = SecondaryBackground;
-        Rms.saveRMSInt("saveBackground", SecondaryBackground ? 1 : 0);
         Save();
     }
 
@@ -131,13 +142,6 @@ public static class GraphicsSettings
     {
         loaded = true;
         SkillEffects = !SkillEffects;
-        Save();
-    }
-
-    public static void ToggleHideOtherPlayers()
-    {
-        loaded = true;
-        HideOtherPlayers = !HideOtherPlayers;
         Save();
     }
 
@@ -149,60 +153,26 @@ public static class GraphicsSettings
         Main.ApplyTargetFrameRate();
     }
 
-    public static bool ShouldHideOtherChar(Char ch)
-    {
-        if (!HideOtherPlayers || ch == null || ch.me)
-            return false;
-
-        Char me = Char.myCharz();
-        if (me != null)
-        {
-            if (ReferenceEquals(ch, me) || ch.charID == me.charID)
-                return false;
-            if (ch.charID == -me.charID)
-                return false;
-            if (ReferenceEquals(ch, me.charFocus))
-                return false;
-            if (ch.cTypePk == 3 || ch.cTypePk == 5
-                || (me.cFlag != 0 && ch.cFlag != 0
-                    && (me.cFlag == 8 || ch.cFlag == 8 || me.cFlag != ch.cFlag)))
-                return false;
-        }
-
-        if (ch.cName == "Trọng tài")
-            return false;
-
-        bool isDiscipleOrMini = ch.isPet || ch.isMiniPet
-            || (ch.cName != null && (ch.cName.StartsWith("$") || ch.cName.StartsWith("#")));
-        if (ch.charID < 0 && !isDiscipleOrMini)
-            return false;
-
-        return true;
-    }
-
-    public static bool ShouldHideOtherPet(Char owner)
-        => HideOtherPlayers && owner != null && !owner.me && !ReferenceEquals(owner, Char.myCharz());
-
     private static void ApplyPresetValues(GraphicsPreset preset)
     {
         switch (preset)
         {
             case GraphicsPreset.High:
+                PendingLowGraphic = false;
                 SecondaryBackground = true;
                 SkillEffects = true;
-                HideOtherPlayers = false;
                 FpsCap = false;
                 break;
             case GraphicsPreset.Medium:
+                PendingLowGraphic = false;
                 SecondaryBackground = false;
                 SkillEffects = true;
-                HideOtherPlayers = false;
                 FpsCap = false;
                 break;
             default:
+                PendingLowGraphic = true;
                 SecondaryBackground = false;
                 SkillEffects = false;
-                HideOtherPlayers = true;
                 FpsCap = true;
                 break;
         }
@@ -212,8 +182,8 @@ public static class GraphicsSettings
     {
         Rms.saveRMSInt(KeyInitialized, 1);
         Rms.saveRMSInt(KeySecondaryBg, SecondaryBackground ? 1 : 0);
+        Rms.saveRMSInt(KeyLegacyBackground, SecondaryBackground ? 1 : 0);
         Rms.saveRMSInt(KeySkillEffects, SkillEffects ? 1 : 0);
-        Rms.saveRMSInt(KeyHideOtherPlayers, HideOtherPlayers ? 1 : 0);
         Rms.saveRMSInt(KeyFpsCap, FpsCap ? 1 : 0);
     }
 }

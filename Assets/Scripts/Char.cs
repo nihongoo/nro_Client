@@ -5553,7 +5553,7 @@ public class Char : IMapObject
                 {
                     return;
                 }
-                if (petFollow != null && !GraphicsSettings.ShouldHideOtherPet(this))
+                if (petFollow != null)
                 {
                     petFollow.paint(g);
                 }
