@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Text;
 using UnityEngine;
 
@@ -20,9 +19,24 @@ internal sealed class MapArtScene
     [Serializable]
     private sealed class Asset
     {
-        public int length;
+        public string hash;
         public int width;
         public int height;
+    }
+
+    [Serializable]
+    private sealed class PackHeader
+    {
+        public int version;
+        public PackEntry[] entries;
+    }
+
+    [Serializable]
+    private sealed class PackEntry
+    {
+        public string hash;
+        public int offset;
+        public int length;
     }
 
     [Serializable]
@@ -45,6 +59,8 @@ internal sealed class MapArtScene
     }
 
     private static readonly Dictionary<int, MapArtScene> loaded = new Dictionary<int, MapArtScene>();
+    private static readonly Dictionary<(string hash, TextureWrapMode wrap), Texture2D> sharedTextures
+        = new Dictionary<(string, TextureWrapMode), Texture2D>();
     private readonly Texture2D[] textures;
     private readonly Item[] items;
     internal readonly float GroundMaxY;
@@ -59,11 +75,15 @@ internal sealed class MapArtScene
 #if UNITY_EDITOR
     internal static void Invalidate(int mapId)
     {
-        if (!loaded.TryGetValue(mapId, out MapArtScene scene)) return;
         loaded.Remove(mapId);
-        if (scene == null) return;
-        foreach (Texture2D texture in scene.textures)
-            UnityEngine.Object.Destroy(texture);
+    }
+
+    internal static void InvalidateAll()
+    {
+        loaded.Clear();
+        foreach (Texture2D texture in sharedTextures.Values)
+            if (texture != null) UnityEngine.Object.Destroy(texture);
+        sharedTextures.Clear();
     }
 #endif
 
@@ -73,41 +93,43 @@ internal sealed class MapArtScene
 
         string folder = $"MapArt/{mapId}/";
         TextAsset text = Resources.Load<TextAsset>(folder + "scene");
-        Texture2D[] textures = null;
         if (text != null)
         {
             try
             {
-                using var stream = new MemoryStream(text.bytes, false);
-                using var reader = new BinaryReader(stream);
-                int metadataLength = reader.ReadInt32();
-                if (metadataLength <= 0 || metadataLength > stream.Length - stream.Position)
+                byte[] raw = text.bytes;
+                if (raw == null || raw.Length < 4)
                     throw new InvalidOperationException("Invalid scene package");
-                Manifest data = JsonUtility.FromJson<Manifest>(Encoding.UTF8.GetString(reader.ReadBytes(metadataLength)));
-                if (data == null || data.version != 1 || data.mapId != mapId || data.assets == null || data.items == null)
+                int metadataLength = BitConverter.ToInt32(raw, 0);
+                if (metadataLength <= 0 || metadataLength > raw.Length - 4)
+                    throw new InvalidOperationException("Invalid scene package");
+                Manifest data = JsonUtility.FromJson<Manifest>(Encoding.UTF8.GetString(raw, 4, metadataLength));
+                if (data == null || data.version != 2 || data.mapId != mapId || data.assets == null || data.items == null)
                     throw new InvalidOperationException("Invalid scene manifest");
 
-                textures = new Texture2D[data.assets.Length];
+                var wrapModes = new TextureWrapMode[data.assets.Length];
+                for (int i = 0; i < wrapModes.Length; i++)
+                    wrapModes[i] = TextureWrapMode.Clamp;
+
+                foreach (Item item in data.items)
+                {
+                    if (item.asset < 0 || item.asset >= data.assets.Length || item.width <= 0 || item.height <= 0)
+                        throw new InvalidOperationException("Invalid scene item");
+                    if (item.tileFillSize > 0)
+                        wrapModes[item.asset] = TextureWrapMode.Repeat;
+                }
+
+                LoadMissingTextures(data.assets, wrapModes);
+
+                var textures = new Texture2D[data.assets.Length];
                 for (int i = 0; i < data.assets.Length; i++)
                 {
-                    int length = data.assets[i].length;
-                    if (length <= 0 || length > stream.Length - stream.Position)
-                        throw new InvalidOperationException("Invalid texture data length");
-                    var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false)
-                    {
-                        filterMode = FilterMode.Point,
-                        wrapMode = TextureWrapMode.Clamp
-                    };
-                    textures[i] = texture;
-                    if (!ImageConversion.LoadImage(texture, reader.ReadBytes(length), true))
-                        throw new InvalidOperationException($"Invalid texture #{i}");
+                    textures[i] = sharedTextures[(data.assets[i].hash, wrapModes[i])];
                 }
 
                 float groundMaxY = 0f;
                 foreach (Item item in data.items)
                 {
-                    if (item.asset < 0 || item.asset >= textures.Length || item.width <= 0 || item.height <= 0)
-                        throw new InvalidOperationException("Invalid scene item");
                     if (item.phase == Phase.Ground && item.parallaxY >= 99.9f)
                         groundMaxY = Mathf.Max(groundMaxY, item.y + item.height);
                     Asset asset = data.assets[item.asset];
@@ -120,7 +142,6 @@ internal sealed class MapArtScene
                         : new Rect(0, 0, 1, 1);
                     if (item.tileFillSize > 0)
                     {
-                        texture.wrapMode = TextureWrapMode.Repeat;
                         float tilesHigh = item.height / item.tileFillSize;
                         item.source = new Rect(0, 1 - tilesHigh, item.width / item.tileFillSize, tilesHigh);
                     }
@@ -129,9 +150,6 @@ internal sealed class MapArtScene
             }
             catch (Exception error)
             {
-                if (textures != null)
-                    foreach (Texture2D texture in textures)
-                        if (texture != null) UnityEngine.Object.Destroy(texture);
                 Debug.LogWarning($"Map Art {mapId}: {error.Message}");
             }
             finally { Resources.UnloadAsset(text); }
@@ -139,6 +157,84 @@ internal sealed class MapArtScene
 
         loaded.Add(mapId, scene);
         return scene;
+    }
+
+    private static void LoadMissingTextures(Asset[] assets, TextureWrapMode[] wrapModes)
+    {
+        Dictionary<char, List<(string hash, TextureWrapMode wrap)>> pendingByPack = null;
+        HashSet<(string hash, TextureWrapMode wrap)> queued = null;
+
+        for (int i = 0; i < assets.Length; i++)
+        {
+            string hash = assets[i]?.hash;
+            if (string.IsNullOrEmpty(hash))
+                throw new InvalidOperationException($"Missing hash for asset #{i}");
+            var key = (hash, wrapModes[i]);
+            if (sharedTextures.ContainsKey(key)) continue;
+
+            if (queued == null) queued = new HashSet<(string, TextureWrapMode)>();
+            if (!queued.Add(key)) continue;
+
+            if (pendingByPack == null)
+                pendingByPack = new Dictionary<char, List<(string, TextureWrapMode)>>();
+            char shard = hash[0];
+            if (!pendingByPack.TryGetValue(shard, out var list))
+            {
+                list = new List<(string, TextureWrapMode)>();
+                pendingByPack.Add(shard, list);
+            }
+            list.Add(key);
+        }
+
+        if (pendingByPack == null) return;
+
+        foreach (var pair in pendingByPack)
+        {
+            char shard = pair.Key;
+            TextAsset pack = Resources.Load<TextAsset>($"MapArt/pack_{shard}");
+            if (pack == null)
+                throw new InvalidOperationException($"Missing pack_{shard}.bytes");
+            try
+            {
+                byte[] packBytes = pack.bytes;
+                if (packBytes == null || packBytes.Length < 4)
+                    throw new InvalidOperationException($"Invalid pack_{shard}.bytes");
+                int headerLength = BitConverter.ToInt32(packBytes, 0);
+                if (headerLength <= 0 || headerLength > packBytes.Length - 4)
+                    throw new InvalidOperationException($"Invalid pack_{shard} header");
+                PackHeader header = JsonUtility.FromJson<PackHeader>(Encoding.UTF8.GetString(packBytes, 4, headerLength));
+                if (header == null || header.version != 1 || header.entries == null)
+                    throw new InvalidOperationException($"Invalid pack_{shard} manifest");
+
+                var index = new Dictionary<string, PackEntry>(header.entries.Length, StringComparer.Ordinal);
+                foreach (PackEntry entry in header.entries)
+                    if (!string.IsNullOrEmpty(entry?.hash)) index[entry.hash] = entry;
+
+                int dataStart = 4 + headerLength;
+                foreach (var key in pair.Value)
+                {
+                    if (!index.TryGetValue(key.hash, out PackEntry entry)
+                        || entry.offset < 0 || entry.length <= 0
+                        || dataStart + entry.offset + entry.length > packBytes.Length)
+                        throw new InvalidOperationException($"Missing blob {key.hash} in pack_{shard}");
+
+                    byte[] blob = new byte[entry.length];
+                    Buffer.BlockCopy(packBytes, dataStart + entry.offset, blob, 0, entry.length);
+                    var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false)
+                    {
+                        filterMode = FilterMode.Point,
+                        wrapMode = key.wrap
+                    };
+                    if (!ImageConversion.LoadImage(texture, blob, true))
+                    {
+                        UnityEngine.Object.Destroy(texture);
+                        throw new InvalidOperationException($"Invalid texture {key.hash}");
+                    }
+                    sharedTextures[key] = texture;
+                }
+            }
+            finally { Resources.UnloadAsset(pack); }
+        }
     }
 
     internal void Paint(Phase phase, Vector2 viewport, float offsetX = 0, float offsetY = 0)
@@ -282,11 +378,19 @@ internal sealed class MapArtSceneImporter : UnityEditor.AssetPostprocessor
     {
         foreach (string path in paths)
         {
-            if (!path.StartsWith(Root, StringComparison.Ordinal) || !path.EndsWith(SceneFile, StringComparison.Ordinal))
+            if (!path.StartsWith(Root, StringComparison.Ordinal))
                 continue;
-            int length = path.Length - Root.Length - SceneFile.Length;
-            if (length > 0 && int.TryParse(path.Substring(Root.Length, length), out int mapId))
-                MapArtScene.Invalidate(mapId);
+            if (path.EndsWith(SceneFile, StringComparison.Ordinal))
+            {
+                int length = path.Length - Root.Length - SceneFile.Length;
+                if (length > 0 && int.TryParse(path.Substring(Root.Length, length), out int mapId))
+                    MapArtScene.Invalidate(mapId);
+            }
+            else if (path.StartsWith(Root + "pack_", StringComparison.Ordinal) && path.EndsWith(".bytes", StringComparison.Ordinal))
+            {
+                MapArtScene.InvalidateAll();
+                return;
+            }
         }
     }
 }
