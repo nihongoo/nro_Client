@@ -31,7 +31,7 @@ namespace Hud
             internal bool Mobile;
             internal mFont Font;
             internal float FitScale, EquipmentSize, EquipmentGap, EquipmentLeft, BagSize, BagGap, BagLeft;
-            internal Rect Root, Close, Tabs, Money, Bag, Detail;
+            internal Rect Controls, Root, Close, Tabs, Money, Bag, Detail;
         }
         private static FrameMetrics metrics;
         private static bool metricsReady;
@@ -45,27 +45,32 @@ namespace Hud
                 &&metrics.Height==GameCanvas.h&&metrics.Zoom==mGraphics.zoomLevel&&ReferenceEquals(metrics.Font,mFont.tahoma_7_yellow))return;
 
                 bool mobile=HudLayout.IsMobileLayout;
+                Rect controls=HudLayout.ControlBounds;
                 metricsFrame=tick;metricsState=state;
                 if(metricsReady&&metrics.Width==GameCanvas.w&&metrics.Height==GameCanvas.h&&metrics.Zoom==mGraphics.zoomLevel
-                    &&metrics.Mobile==mobile&&ReferenceEquals(metrics.Font,mFont.tahoma_7_yellow))return;
+                    &&metrics.Mobile==mobile&&metrics.Controls==controls&&ReferenceEquals(metrics.Font,mFont.tahoma_7_yellow))return;
 
-                var next=new FrameMetrics {Width=GameCanvas.w,Height=GameCanvas.h,Zoom=mGraphics.zoomLevel,Mobile=mobile,Font=mFont.tahoma_7_yellow};
+                var next=new FrameMetrics {Width=GameCanvas.w,Height=GameCanvas.h,Zoom=mGraphics.zoomLevel,Mobile=mobile,Font=mFont.tahoma_7_yellow,Controls=controls};
                 next.FitScale=GameCanvas.h * Mathf.Max(1,mGraphics.zoomLevel) / (mobile?390f:720f);
                 float width=Mathf.Max(Unit(mobile?300:380,next.Zoom,next.FitScale),
                     next.Font.getWidth("99.999.999.999")+next.Font.getWidth("1.000.000")+42);
-                next.Root=HudLayout.Anchor(HorizontalAnchor.Left,VerticalAnchor.Top,new Vector2(width,GameCanvas.h),Vector2.zero);
+                width=Mathf.Min(width,controls.width);
+                next.Root=HudLayout.AnchorControl(HorizontalAnchor.Left,VerticalAnchor.Top,new Vector2(width,GameCanvas.h),Vector2.zero);
                 next.Close=new Rect(next.Root.xMax-21,3,18,18);
-                next.Tabs=new Rect(2,48,Mathf.Floor(next.Root.width)-4,24);
-                next.Money=new Rect(1,next.Root.yMax-20,next.Root.width-2,19);
-                next.Bag=new Rect(3,73,next.Root.width-6,Mathf.Max(0,next.Money.y-75));
-                next.Detail=HudLayout.Anchor(HorizontalAnchor.Right,VerticalAnchor.Top,
-                    new Vector2(Mathf.Min(Unit(mobile?250:320,next.Zoom,next.FitScale),Mathf.Max(0,GameCanvas.w-next.Root.width-8)),GameCanvas.h),Vector2.zero);
-                next.EquipmentSize=Unit(mobile?40:64,next.Zoom,next.FitScale);
+                next.Tabs=new Rect(next.Root.x+2,48,Mathf.Max(0,Mathf.Floor(next.Root.width)-4),24);
+                next.Money=new Rect(next.Root.x+1,next.Root.yMax-20,next.Root.width-2,19);
+                next.Bag=new Rect(next.Root.x+3,73,next.Root.width-6,Mathf.Max(0,next.Money.y-75));
+                next.Detail=HudLayout.AnchorControl(HorizontalAnchor.Right,VerticalAnchor.Top,
+                    new Vector2(Mathf.Min(Unit(mobile?250:320,next.Zoom,next.FitScale),Mathf.Max(0,controls.xMax-next.Root.xMax-8)),GameCanvas.h),Vector2.zero);
                 next.EquipmentGap=Mathf.Max(4,Unit(12,next.Zoom,next.FitScale));
-                next.EquipmentLeft=(next.Root.width-next.EquipmentSize*3-next.EquipmentGap*2)/2;
-                next.BagSize=Unit(mobile?44:56,next.Zoom,next.FitScale);
+                int equipmentColumns=mobile?4:3;
+                next.EquipmentSize=Mathf.Min(Unit(mobile?40:64,next.Zoom,next.FitScale),
+                    Mathf.Max(0,(next.Bag.width-next.EquipmentGap*(equipmentColumns-1))/equipmentColumns));
+                next.EquipmentLeft=next.Root.center.x-(next.EquipmentSize*3+next.EquipmentGap*2)/2;
                 next.BagGap=Mathf.Max(6,Unit(12,next.Zoom,next.FitScale));
-                next.BagLeft=(next.Root.width-next.BagSize*InventoryBag.Columns-next.BagGap*(InventoryBag.Columns-1))/2;
+                float bagGaps=next.BagGap*(InventoryBag.Columns-1);
+                next.BagSize=Mathf.Min(Unit(mobile?44:56,next.Zoom,next.FitScale),Mathf.Max(0,(next.Bag.width-bagGaps)/InventoryBag.Columns));
+                next.BagLeft=next.Root.center.x-(next.BagSize*InventoryBag.Columns+bagGaps)/2;
                 metrics=next;metricsReady=true;metricsVersion++;
         }
         // Preserve the original operation order, including division before multiplication.
@@ -118,7 +123,7 @@ namespace Hud
             }
             for (int i = 0; i < 4; i++) {
                 int filter = i;
-                HudLayout.Register(Filter(i), () => Intersection(FilterBounds(filter), new Rect(3, 73, HudLayout.GetRect(Root).width - 6, Mathf.Max(0, HudLayout.GetRect(Money).y - 75))),
+                HudLayout.Register(Filter(i), () => Intersection(FilterBounds(filter), HudLayout.GetRect(Bag)),
                     HudLayout.OverlayOrder + 13, () => Visible && GameCanvas.panel.currentTabIndex == 1);
             }
             HudLayout.Register(Detail,()=>DetailBounds,HudLayout.OverlayOrder+14,
@@ -152,7 +157,7 @@ namespace Hud
         internal static Rect FilterBounds(int index)
         {
             Rect panel = HudLayout.GetRect(Root);
-            return new Rect(4 + index * (panel.width - 8) / 4, EquipmentBottom + 16, (panel.width - 8) / 4 - 1, 22);
+            return new Rect(panel.x + 4 + index * (panel.width - 8) / 4, EquipmentBottom + 16, (panel.width - 8) / 4 - 1, 22);
         }
         internal static Rect BagCellBounds(int index)
         {
@@ -225,6 +230,13 @@ namespace Hud
         }
         internal static void Clip(mGraphics g, Rect rect) => g.setClip((int)rect.x, (int)rect.y,
             Mathf.Max(0, (int)rect.width), Mathf.Max(0, (int)rect.height));
+        internal static void PaintDetailBackdrop(mGraphics g, Rect content, int borderColor = 0)
+        {
+            Rect backdrop = HudLayout.PanelBackdrop(content, HorizontalAnchor.Right);
+            Clip(g, backdrop);
+            Rounded(g, backdrop, EquipmentBackground, borderColor: borderColor);
+            Clip(g, content);
+        }
         // Transparent padding of the unchanged x1/x2/x3/x4 currency sprites.
         // UVs are verified against PNG alpha bounds by Tests/Inventory/run.py.
         internal static Rect MoneySpriteUv(bool gold, int zoom)
@@ -262,26 +274,13 @@ public partial class Panel
     private string inventoryPressed;
     private int inventoryDragY, inventoryDragScroll;
     private bool inventoryDragging;
-    private bool inventoryAppearanceFromSettings;
     internal int InventoryFrameScroll => InventoryFrameActive && currentTabIndex == 1 ? cmy : 0;
-
-    private void OpenInventoryAppearanceSettings()
-    {
-        setTypeMain();
-        inventoryAppearanceFromSettings = true;
-        SelectInventoryFrameTab(4);
-        cmx = cmtoX = 0;
-    }
 
     private void CloseInventoryFrame()
     {
         ClosePotentialEditor();
         CloseInventoryBagDetail();
-        if (currentTabName.Length >= 7 && currentTabIndex == 4 && inventoryAppearanceFromSettings) {
-            lastTabIndex[0] = 6;
-            setTypeOption();
-            HudLayout.Invalidate();
-        } else if (currentTabIndex == 4 || currentTabIndex == 5) SelectInventoryFrameTab(6);
+        if (currentTabIndex == 5) SelectInventoryFrameTab(6);
         else hide();
     }
 
@@ -289,10 +288,10 @@ public partial class Panel
     {
         if (currentTabIndex == DiscipleTab && !Char.myCharz().havePet) { SelectInventoryFrameTab(1); return; }
         Rect panel = HudLayout.GetRect(InventoryFrame.Root);
-        X = Y = 0; W = (int)panel.width; H = (int)panel.height;
+        X = (int)panel.x; Y = 0; W = (int)panel.width; H = (int)panel.height;
         if (!isClose && cmtoX <= 0) cmx = 0;
         Rect content = currentTabIndex == 1 ? HudLayout.GetRect(InventoryFrame.Bag)
-            : new Rect(3, 76, W - 6, Mathf.Max(0, H - 98));
+            : new Rect(X + 3, 76, W - 6, Mathf.Max(0, H - 98));
         xScroll = (int)content.x; yScroll = (int)content.y;
         wScroll = (int)content.width; hScroll = (int)content.height;
         Rect close = HudLayout.GetRect(InventoryFrame.Close);
@@ -311,7 +310,7 @@ public partial class Panel
             SyncDisciplePanel();
         } else if (currentTabIndex == 2) {
             SyncSkillPanel();
-        } else if (currentTabIndex == 4 || currentTabIndex == 5 || currentTabIndex == 6) {
+        } else if (currentTabIndex == 5) {
             cmyLim = Mathf.Max(0, currentListLength * ITEM_HEIGHT - hScroll);
             cmy = Mathf.Clamp(cmy, 0, cmyLim); cmtoY = Mathf.Clamp(cmtoY, 0, cmyLim);
         }
@@ -330,8 +329,7 @@ public partial class Panel
             case 1: setTabInventory(true); RequestDiscipleInfo(); break;
             case 2: setTabSkill(); break;
             case 3: setTabClans(); break;
-            case 4: setTabMod(); break;
-            case 6: setTabTool(); break;
+            case 6: ResetFunctionsPanel(FunctionsPage.Root); break;
             case DiscipleTab: OpenDiscipleTab(); break;
         }
         HudLayout.Invalidate(); SyncInventoryFrame();
@@ -344,6 +342,7 @@ public partial class Panel
         if (!isShow || (chatTField != null && chatTField.isShow) || InfoDlg.isShow
             || tabIcon != null && tabIcon.isShow || GameCanvas.currentDialog != null || GameCanvas.menu.showMenu) return false;
         if (currentTabIndex == 2) return UpdateSkillPanelInput();
+        if (FunctionsPanelActive) return UpdateFunctionsPanelInput();
         string hit = HudLayout.HitTest(new Vector2(GameCanvas.px, GameCanvas.py));
         if (GameCanvas.isPointerJustDown) {
             inventoryPressed = hit;
@@ -393,7 +392,7 @@ public partial class Panel
         int previousTab = Main.isPC ? 23 : 4, nextTab = Main.isPC ? 24 : 6;
         if (GameCanvas.keyPressed[previousTab] || GameCanvas.keyPressed[nextTab]) {
             int[] tabs = InventoryFrameTabIds;
-            int index = Array.IndexOf(tabs, currentTabName.Length >= 7 && currentTabIndex == 4 ? 6 : currentTabIndex);
+            int index = Array.IndexOf(tabs, currentTabName.Length >= 7 && currentTabIndex == 5 ? 6 : currentTabIndex);
             int direction = GameCanvas.keyPressed[nextTab] ? 1 : -1;
             SelectInventoryFrameTab(tabs[(index + direction + tabs.Length) % tabs.Length]);
             GameCanvas.keyPressed[previousTab] = GameCanvas.keyPressed[nextTab] = false; return true;
@@ -451,8 +450,24 @@ public partial class Panel
         } else if (currentTabIndex == 3) {
             if (mainTabName.Length == 7) paintClanInfo(g);
             else paintToolInfo(g);
-        } else if (currentTabIndex == 4 || currentTabIndex == 5) {
-            paintToolInfoMod(g);
+        } else if (FunctionsZonePageActive) {
+            Rect header = new Rect(X + 46, 1, W - 68, 46);
+            PaintFunctionText(g, mFont.tahoma_7b_white, mResources.zone + " " + TileMap.zoneID,
+                new Rect(header.x, 7, header.width, 16), header);
+            if (!string.IsNullOrEmpty(TileMap.mapName)) {
+                PaintFunctionText(g, mFont.tahoma_7_yellow, TileMap.mapName,
+                    new Rect(header.x, 25, header.width, 14), header);
+            }
+        } else if (FunctionsPanelActive) {
+            Rect header = new Rect(X + 46, 1, W - 68, 46);
+            PaintFunctionText(g, mFont.tahoma_7b_white, character.cName ?? string.Empty,
+                new Rect(header.x, 7, header.width, 16), header);
+            string[] servers = ServerListScreen.nameServer;
+            int server = ServerListScreen.ipSelect;
+            if (servers != null && server >= 0 && server < servers.Length && !string.IsNullOrEmpty(servers[server])) {
+                PaintFunctionText(g, mFont.tahoma_7_yellow, servers[server],
+                    new Rect(header.x, 25, header.width, 14), header);
+            }
         } else {
             paintToolInfo(g);
         }
@@ -466,20 +481,30 @@ public partial class Panel
         GameScr.resetTranslate(g);
         g.setColor(0, .25f); g.fillRect(0, 0, GameCanvas.w, GameCanvas.h);
         root = HudLayout.GetRect(InventoryFrame.Root);
-        GameCanvas.paintz.paintFrameSimple(0, 0, W, H, g);
-        g.setColor(InventoryFrame.SlotBackground); g.fillRect(1, 1, W - 2, 46);
+        Rect backdrop = HudLayout.PanelBackdrop(root, HorizontalAnchor.Left);
+        GameCanvas.paintz.paintFrameSimple((int)backdrop.x, (int)backdrop.y, (int)backdrop.width, H, g);
+        g.setColor(InventoryFrame.SlotBackground); g.fillRect((int)backdrop.x + 1, 1, (int)backdrop.width - 2, 46);
+        g.translate(X, 0);
         InventoryFrame.Clip(g, new Rect(2, 1, W - 4, 46));
 
-        SmallImage.drawSmallImage(g, (DisciplePanelActive ? Char.myPetz() : Char.myCharz()).avatarz(), 23, 44, 0, 33);
+        if (FunctionsZonePageActive) {
+            SmallImage.drawSmallImage(g, 561, 23, 46, 0, 33);
+            mFont.tahoma_7b_white.drawString(g, TileMap.zoneID + string.Empty, 23, 25, mFont.CENTER);
+        } else {
+            SmallImage.drawSmallImage(g, (DisciplePanelActive ? Char.myPetz() : Char.myCharz()).avatarz(), 23, 44, 0, 33);
+        }
         InventoryFrame.Clip(g, new Rect(46, 1, W - 49, 46));
-        PaintInventoryHeader(g);
+        bool functions = FunctionsPanelActive;
+        if (!functions) PaintInventoryHeader(g);
+        g.translate(-X, 0);
+        if (functions) PaintInventoryHeader(g);
         Rect close = HudLayout.GetRect(InventoryFrame.Close);
         InventoryFrame.Clip(g, root);
         InventoryFrame.Rounded(g, close, InventoryFrame.EquipmentBackground);
         g.drawImage(imgX, (int)close.center.x, (int)close.center.y, mGraphics.HCENTER | mGraphics.VCENTER);
 
         int[] ids = InventoryFrameTabIds;
-        int activeTab = currentTabName.Length >= 7 && (currentTabIndex == 4 || currentTabIndex == 5) ? 6 : currentTabIndex;
+        int activeTab = currentTabName.Length >= 7 && currentTabIndex == 5 ? 6 : currentTabIndex;
         for (int i = 0; i < ids.Length; i++) {
             Rect tab = HudLayout.GetRect(InventoryFrame.Tab(i));
             InventoryFrame.Clip(g, tab);
@@ -491,22 +516,21 @@ public partial class Panel
         inventoryTabText.Paint(mFont.tahoma_7_grey, inventoryTabTextLabels, inventoryTabTextBounds,
             ids.Length, HudLayout.GetRect(InventoryFrame.Tabs), Array.IndexOf(ids, activeTab), mFont.tahoma_7_grey.color1, mFont.tahoma_7_green2.color1);
 
-        GameScr.resetTranslate(g); InventoryFrame.Clip(g, new Rect(1, 73, W - 2, H - 94));
+        GameScr.resetTranslate(g); InventoryFrame.Clip(g, new Rect(X + 1, 73, W - 2, H - 94));
         switch (currentTabIndex) {
             case 0: paintTask(g); break;
             case 1:
 
-                InventoryFrame.PaintSection(g, new Rect(3, 73 - cmy, W - 6, InventoryFrame.EquipmentBottom + cmy - 73), InventoryFrame.EquipmentBackground);
-                mFont.tahoma_7b_dark.drawString(g, "Trang bị", W / 2, 73 + InventoryFrame.Padding - cmy, mFont.CENTER);
+                InventoryFrame.PaintSection(g, new Rect(X + 3, 73 - cmy, W - 6, InventoryFrame.EquipmentBottom + cmy - 73), InventoryFrame.EquipmentBackground);
+                mFont.tahoma_7b_dark.drawString(g, "Trang bị", X + W / 2, 73 + InventoryFrame.Padding - cmy, mFont.CENTER);
                 for (int slot = 0; slot < 9; slot++) PaintInventoryEquipment(g, slot);
                 PaintInventoryBag(g);
 
                 break;
             case 2: PaintSkillPanel(g); break;
             case 3: paintClans(g); break;
-            case 4: paintModTabs(g); break;
             case 5: paintBox(g); break;
-            case 6: paintTools(g); break;
+            case 6: PaintFunctionsPanel(g); break;
             case DiscipleTab: PaintDisciplePanel(g); break;
         }
         GameScr.resetTranslate(g); PaintInventoryMoney(g);
@@ -554,8 +578,14 @@ public partial class Panel
 
     private void PaintInventoryMoney(mGraphics g)
     {
-        Rect row = HudLayout.GetRect(InventoryFrame.Money);
-        InventoryFrame.Clip(g, row); InventoryFrame.Rounded(g, row, InventoryFrame.MoneyBackground);
+        PaintInventoryMoneyRow(g, HudLayout.GetRect(InventoryFrame.Money));
+    }
+
+    private void PaintInventoryMoneyRow(mGraphics g, Rect localRow)
+    {
+        InventoryFrame.Clip(g, localRow);
+        InventoryFrame.Rounded(g, localRow, InventoryFrame.MoneyBackground);
+        Rect row = new Rect(localRow.x + g.getTranslateX(), localRow.y + g.getTranslateY(), localRow.width, localRow.height);
         // Reserve the maximum text widths independently; a value never moves its neighbor.
         // getWidth truncates physical font metrics to logical integers; keep the last pixel.
         int gemWidth = mFont.tahoma_7_yellow.getWidth("1.000.000") + 1;
@@ -564,6 +594,13 @@ public partial class Panel
         Rect gemUv = InventoryFrame.MoneySpriteUv(false, mGraphics.zoomLevel);
         float goldAspect = imgXu.texture.width * goldUv.width / (imgXu.texture.height * goldUv.height);
         float gemAspect = imgLuong.texture.width * gemUv.width / (imgLuong.texture.height * gemUv.height);
+        float available = Mathf.Max(0, row.width - 10 - InventoryFrame.MoneyIconHeight * (goldAspect + gemAspect) - InventoryFrame.MoneyGap * 2);
+        if (goldWidth + gemWidth > available && available > 0)
+        {
+            float scale = available / (goldWidth + gemWidth);
+            goldWidth = Mathf.Max(1, Mathf.FloorToInt(goldWidth * scale));
+            gemWidth = Mathf.Max(1, Mathf.FloorToInt(gemWidth * scale));
+        }
         Rect goldText = InventoryFrame.MoneyTextBounds(row, goldWidth, true, goldAspect);
         Rect gemText = InventoryFrame.MoneyTextBounds(row, gemWidth, false, goldAspect);
         PaintInventoryMoneyIcon(imgXu, goldUv, InventoryFrame.MoneyIconBounds(row, goldText.x, goldAspect));

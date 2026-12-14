@@ -280,7 +280,10 @@ public class Session_ME : ISession
 
 	protected static Session_ME instance = new Session_ME();
 
-	private static NetworkStream dataStream;
+	private static Stream dataStream;
+	internal static bool IsRememberedAccountConnection { get; private set; }
+	internal static string RealmHost { get; private set; }
+	internal static int RealmPort { get; private set; }
 
 	private static BinaryReader dis;
 
@@ -325,6 +328,7 @@ public class Session_ME : ISession
 	public static bool isCancel;
 
 	private string host;
+	private int tlsPort;
 
 	private int port;
 
@@ -376,6 +380,14 @@ public class Session_ME : ISession
 	public void connect(string host, int port)
 	{
 		if (isMainSession) CustomServerAddress.Resolve(ref host, ref port);
+		ConnectRealm(host, port, false);
+	}
+
+	internal void ConnectRealm(string host, int port, bool requireTls)
+	{
+		if (isMainSession) port = RememberedAccountFlow.GamePort(host, port);
+		int securePort = isMainSession ? RememberedAccountFlow.TlsPort(host, port) : 0;
+		if (requireTls && securePort == 0) throw new InvalidOperationException("Máy chủ chưa bật đăng nhập đã lưu.");
 		lock (networkLock)
 		{
 			if (!connected && !connecting && mSystem.currentTimeMillis() >= timeWaitConnect)
@@ -387,6 +399,7 @@ public class Session_ME : ISession
 				}
 				this.host = host;
 				this.port = port;
+				this.tlsPort = securePort;
 				getKeyComplete = false;
 				close();
 				FallbackAttempted = false;
@@ -395,26 +408,27 @@ public class Session_ME : ISession
 				Debug.Log("host: " + host);
 				Debug.Log("port: " + port);
 				int generation = networkGeneration;
-				initThread = new Thread(() => NetworkInit(generation));
+				initThread = new Thread(() => NetworkInit(host, port, securePort, generation));
 				initThread.Start();
 			}
 		}
 	}
 
-	private void NetworkInit(int generation)
+	private void NetworkInit(string host, int port, int securePort, int generation)
 	{
 		isCancel = false;
 		Thread.CurrentThread.Priority = System.Threading.ThreadPriority.Highest;
 		try
 		{
-			doConnect(host, port, generation);
+			doConnect(host, port, securePort, generation);
 		}
-		catch (Exception)
+		catch (Exception error)
 		{
 			lock (networkLock)
 			{
 				if (generation == networkGeneration && messageHandler != null)
 				{
+					if (securePort > 0) Debug.LogWarning($"TLS {host}:{securePort}: {error}");
 					close();
 					messageHandler.onConnectionFail(isMainSession);
 				}
@@ -424,12 +438,30 @@ public class Session_ME : ISession
 
 	public void doConnect(string host, int port)
 	{
-		doConnect(host, port, networkGeneration);
+		doConnect(host, port, tlsPort, networkGeneration);
 	}
 
-	private void doConnect(string host, int port, int generation)
+	private void doConnect(string host, int port, int securePort, int generation)
 	{
-		TcpClient socket = connectSocket(host, port, isMainSession, generation);
+		TcpClient socket = connectSocket(host, securePort > 0 ? securePort : port, isMainSession && securePort == 0, generation);
+		Stream stream;
+		try
+		{
+			stream = socket.GetStream();
+			if (securePort > 0)
+			{
+				socket.ReceiveTimeout = socket.SendTimeout = 8000;
+				var tls = RememberedAccountTls.Wrap(stream, RememberedAccountFlow.TlsPin(host, port));
+				tls.AuthenticateAsClient(host, null, System.Security.Authentication.SslProtocols.Tls12, false);
+				socket.ReceiveTimeout = 0;
+				stream = tls;
+			}
+		}
+		catch
+		{
+			socket.Close();
+			throw;
+		}
 		lock (networkLock)
 		{
 			if (generation != networkGeneration)
@@ -442,7 +474,10 @@ public class Session_ME : ISession
 			ConnectedViaFallback = FallbackAttempted;
 			sc.SendTimeout = 5000;
 			Debug.Log("Connected to " + sc.Client.RemoteEndPoint);
-			dataStream = sc.GetStream();
+			IsRememberedAccountConnection = securePort > 0;
+			RealmHost = host;
+			RealmPort = port;
+			dataStream = stream;
 			dis = new BinaryReader(dataStream, new UTF8Encoding());
 			dos = new BinaryWriter(dataStream, new UTF8Encoding());
 			connected = true;
@@ -637,6 +672,9 @@ public class Session_ME : ISession
 			networkGeneration++;
 			ConnectedEndpoint = null;
 			ConnectedViaFallback = false;
+			IsRememberedAccountConnection = false;
+			RealmHost = null;
+			RealmPort = 0;
 			getKeyComplete = false;
 			key = null;
 			curR = 0;

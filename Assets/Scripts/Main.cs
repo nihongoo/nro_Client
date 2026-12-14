@@ -44,6 +44,8 @@ public class Main : MonoBehaviour
 
 	private int level;
 
+	internal bool UsesCompactWindow => level == 1;
+
 	public const sbyte IP_JB = 3;
 
 	private int count;
@@ -364,6 +366,7 @@ public class Main : MonoBehaviour
 
 	private void checkInput()
 	{
+		ScaleGUI.UpdateHudInsets();
 		Vector2 rawPoint = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
 		Vector2 guiPoint = ScaleGUI.ToGuiPoint(rawPoint);
 		int pointerX = (int)(guiPoint.x / mGraphics.zoomLevel);
@@ -392,6 +395,12 @@ public class Main : MonoBehaviour
         }
         Input.imeCompositionMode = IMECompositionMode.Auto;
         bool accountKeyboard = HandleAccountKeyboard();
+        if (!accountKeyboard && Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Escape
+            && GameCanvas.IsGameplayPanelActive && GameCanvas.panel.AcceptsFunctionsInput)
+        {
+            GameCanvas.keyPressed[13] = true;
+            Event.current.Use();
+        }
 		if (!accountKeyboard && Input.anyKeyDown && Event.current.type == EventType.KeyDown)
 		{
 			int num = MyKeyMap.map(Event.current.keyCode);

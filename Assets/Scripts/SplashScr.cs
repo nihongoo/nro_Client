@@ -47,7 +47,6 @@ public class SplashScr : mScreen
 			{
 				SoundMn.gI().loadSound(TileMap.mapID);
 			}
-			SoundMn.gI().getStrOption();
 			if (Rms.loadRMSInt("svselect") == -1)
 			{
 				string linkDefault = ServerListScreen.linkDefault;

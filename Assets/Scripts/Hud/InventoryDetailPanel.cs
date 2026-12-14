@@ -288,7 +288,7 @@ public partial class Panel
     {
         EnsureInventoryDetailLayout();
         Rect r = HudLayout.GetRect(InventoryFrame.Detail);
-        InventoryFrame.Clip(g, r); InventoryFrame.Rounded(g, r, InventoryFrame.EquipmentBackground);
+        InventoryFrame.PaintDetailBackdrop(g, r);
         SmallImage.drawSmallImage(g, inventoryBagDetailItem.template.iconID, (int)r.x + 17, 14, 0, mGraphics.HCENTER | mGraphics.VCENTER);
         g.setColor(InventoryFrame.Border); g.fillRect((int)r.x + 4, (int)InventoryDetailDividerY, (int)r.width - 8, 1);
         PaintInventoryDetailLines(g, InventoryDetailUpperBounds, inventoryDetailInfo, inventoryDetailTopScroll);

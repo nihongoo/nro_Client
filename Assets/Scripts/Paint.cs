@@ -123,8 +123,8 @@ public class Paint
 				}
 				else
 				{
-					g.drawImage((mScreen.keyTouch != 0) ? GameScr.imgLbtn : GameScr.imgLbtnFocus, 1, GameCanvas.h - mScreen.cmdH - 1, 0);
-					mFont2.drawString(g, left.caption, 35, GameCanvas.h - mScreen.cmdH + 3 + num, 2);
+					g.drawImage((mScreen.keyTouch != 0) ? GameScr.imgLbtn : GameScr.imgLbtnFocus, mScreen.LeftSoftKeyEdge + 1, GameCanvas.h - mScreen.cmdH - 1, 0);
+					mFont2.drawString(g, left.caption, mScreen.LeftSoftKeyEdge + 35, GameCanvas.h - mScreen.cmdH + 3 + num, 2);
 				}
 			}
 		}
@@ -156,8 +156,8 @@ public class Paint
 				right.paint(g);
 				return;
 			}
-			g.drawImage((mScreen.keyTouch != 2) ? GameScr.imgLbtn : GameScr.imgLbtnFocus, GameCanvas.w - 71, GameCanvas.h - mScreen.cmdH - 1, 0);
-			mFont2.drawString(g, right.caption, GameCanvas.w - 35, GameCanvas.h - mScreen.cmdH + 3 + num, 2);
+			g.drawImage((mScreen.keyTouch != 2) ? GameScr.imgLbtn : GameScr.imgLbtnFocus, mScreen.RightSoftKeyEdge - 71, GameCanvas.h - mScreen.cmdH - 1, 0);
+			mFont2.drawString(g, right.caption, mScreen.RightSoftKeyEdge - 35, GameCanvas.h - mScreen.cmdH + 3 + num, 2);
 		}
 	}
 

@@ -1,4 +1,5 @@
 using Assets.src.g;
+using Hud;
 using Mod.CuongLe;
 using System;
 using System.Collections.Generic;
@@ -158,10 +159,6 @@ public partial class Panel : IActionListener, IChatable
     public string[] planetNames;
 
     public static string[] strTool;
-
-    public static string[] strCauhinh;
-
-    public static string[] strDoHoa;
 
     public static string[] strAccount;
 
@@ -388,8 +385,6 @@ public partial class Panel : IActionListener, IChatable
 
     public const int TYPE_FLAG = 18;
 
-    public const int TYPE_OPTION = 19;
-
     public const int TYPE_ACCOUNT = 20;
 
     public const int TYPE_PET_MAIN = 21;
@@ -401,8 +396,6 @@ public partial class Panel : IActionListener, IChatable
     public const int TYPE_GAMEINFOSUB = 24;
 
     public const int TYPE_SPEACIALSKILL = 25;
-
-    public const int TYPE_GRAPHICS = 26;
 
     private int pointerDownTime;
 
@@ -779,7 +772,18 @@ public partial class Panel : IActionListener, IChatable
     private void setType(int position)
     {
         typeShop = -1;
-        W = WIDTH_PANEL + 42;
+        bool compactBoxPanel = type == TYPE_BOX
+            || (type == TYPE_BODY && GameCanvas.panel != null && (GameCanvas.panel.type == TYPE_BOX || GameCanvas.panel.type == TYPE_SHOP));
+        if (compactBoxPanel)
+        {
+            int targetWidth = Mathf.RoundToInt(HudLayout.GetRect(InventoryFrame.Root).width);
+            int maxDualWidth = Mathf.Max(140, (GameCanvas.w - 16) / 2);
+            W = Mathf.Clamp(targetWidth, 140, Mathf.Min(WIDTH_PANEL + 16, maxDualWidth));
+        }
+        else
+        {
+            W = WIDTH_PANEL + 42;
+        }
         H = GameCanvas.h;
         X = 0;
         Y = 0;
@@ -791,7 +795,7 @@ public partial class Panel : IActionListener, IChatable
                 wScroll = W - 4;
                 xScroll = GameCanvas.w - wScroll;
                 yScroll = 80;
-                hScroll = H - 96;
+                hScroll = H - 101;
                 X = xScroll - 2;
                 cmx = -(GameCanvas.w + W);
                 cmtoX = GameCanvas.w - W;
@@ -800,7 +804,7 @@ public partial class Panel : IActionListener, IChatable
                 xScroll = 2;
                 yScroll = 80;
                 wScroll = W - 4;
-                hScroll = H - 96;
+                hScroll = H - 101;
                 cmx = wScroll;
                 cmtoX = 0;
                 X = 0;
@@ -813,7 +817,15 @@ public partial class Panel : IActionListener, IChatable
         {
             TAB_W += 5;
         }
-        startTabPos = xScroll + wScroll / 2 - currentTabName.Length * TAB_W / 2;
+        if (compactBoxPanel && currentTabName.Length > 1)
+        {
+            TAB_W = Mathf.Max(40, (wScroll - 2) / currentTabName.Length);
+            startTabPos = xScroll + 1;
+        }
+        else
+        {
+            startTabPos = xScroll + wScroll / 2 - currentTabName.Length * TAB_W / 2;
+        }
         lastSelect = new int[currentTabName.Length + (type == 0 ? 1 : 0)];
         cmyLast = new int[currentTabName.Length + (type == 0 ? 1 : 0)];
         for (int i = 0; i < currentTabName.Length; i++)
@@ -1008,11 +1020,32 @@ public partial class Panel : IActionListener, IChatable
         selected = (GameCanvas.isTouch ? (-1) : 0);
     }
 
+    private string[][] flagDescriptionLines = Array.Empty<string[]>();
+
     public void setTypeFlag()
     {
+        if (Equals(GameCanvas.panel) && mainTabName != null && mainTabName.Length >= 7)
+        {
+            OpenFunctionsFlagPage();
+            return;
+        }
         type = 18;
         setType(0);
         ITEM_HEIGHT = 24;
+        flagDescriptionLines = new string[vFlag.size()][];
+        for (int i = 0; i < flagDescriptionLines.Length; i++)
+        {
+            Item item = (Item)vFlag.elementAt(i);
+            ItemOption option = item?.itemOption?.Length > 0 ? item.itemOption[0] : null;
+            if (option?.optionTemplate == null || option.optionTemplate.id == 102 || option.optionTemplate.id == 107)
+            {
+                continue;
+            }
+
+            string[] lines = mFont.tahoma_7_blue.splitFontArray(option.getOptionString(), wScroll - 36);
+            flagDescriptionLines[i] = lines;
+            ITEM_HEIGHT = Mathf.Max(ITEM_HEIGHT, 14 + 10 * lines.Length);
+        }
         selected = (GameCanvas.isTouch ? (-1) : 0);
         setTabFlag();
     }
@@ -1051,6 +1084,11 @@ public partial class Panel : IActionListener, IChatable
 
     public void setTypeFriend()
     {
+        if (Equals(GameCanvas.panel) && mainTabName != null && mainTabName.Length >= 7)
+        {
+            OpenFunctionsFriendsPage();
+            return;
+        }
         type = 11;
         setType(0);
         ITEM_HEIGHT = 24;
@@ -1060,6 +1098,11 @@ public partial class Panel : IActionListener, IChatable
 
     public void setTypeEnemy()
     {
+        if (Equals(GameCanvas.panel) && mainTabName != null && mainTabName.Length >= 7)
+        {
+            OpenFunctionsEnemiesPage();
+            return;
+        }
         type = 16;
         setType(0);
         ITEM_HEIGHT = 24;
@@ -1103,6 +1146,11 @@ public partial class Panel : IActionListener, IChatable
 
     public void setTabFriend()
     {
+        if (FunctionsPanelActive && functionsPage == FunctionsPage.Friends)
+        {
+            functionsLayoutFrame = -1;
+            return;
+        }
         currentListLength = vFriend.size();
         cmyLim = currentListLength * ITEM_HEIGHT - hScroll;
         if (cmyLim < 0)
@@ -1172,6 +1220,15 @@ public partial class Panel : IActionListener, IChatable
         setTabShop();
         currentTabIndex = 0;
         this.typeShop = typeShop;
+        if (GameCanvas.panel2 != null && GameCanvas.panel2.type == TYPE_BODY)
+        {
+            GameCanvas.panel2.tabName[7] = new string[2][]
+            {
+                new string[2] { "Hành trang", string.Empty },
+                new string[2] { "Chi tiết", string.Empty }
+            };
+            GameCanvas.panel2.setTypeBodyOnly();
+        }
     }
 
     public void setTypeBox()
@@ -1183,10 +1240,11 @@ public partial class Panel : IActionListener, IChatable
         }
         else
         {
-            boxTabName = new string[2][]
+            boxTabName = new string[3][]
             {
                 mResources.chestt,
-                mResources.inventory
+                mResources.inventory,
+                new string[2] { "Chi tiết", string.Empty }
             };
         }
         tabName[2] = boxTabName;
@@ -1202,7 +1260,11 @@ public partial class Panel : IActionListener, IChatable
         if (GameCanvas.w > 2 * WIDTH_PANEL)
         {
             GameCanvas.panel2 = new Panel();
-            GameCanvas.panel2.tabName[7] = new string[1][] { new string[1] { string.Empty } };
+            GameCanvas.panel2.tabName[7] = new string[2][]
+            {
+                new string[2] { "Hành trang", string.Empty },
+                new string[2] { "Chi tiết", string.Empty }
+            };
             GameCanvas.panel2.setTypeBodyOnly();
             GameCanvas.panel2.show();
         }
@@ -1303,8 +1365,19 @@ public partial class Panel : IActionListener, IChatable
 
     public void setTypeMain()
     {
+        SetTypeMain(false);
+    }
+
+    private void SetTypeMain(bool returnToSocial)
+    {
+        functionsSocialList = false;
         type = 0;
         setType(0);
+        if (returnToSocial)
+        {
+            currentTabIndex = lastTabIndex[type] = 6;
+            return;
+        }
         if (currentTabName.Length >= 7 && (currentTabIndex == 4 || currentTabIndex == 5))
         {
             currentTabIndex = 6;
@@ -1329,23 +1402,24 @@ public partial class Panel : IActionListener, IChatable
                 setTabClans();
             }
         }
-        if (currentTabIndex == 4)
-        {
-            setTabMod();
-        }
         if (currentTabIndex == 5)
         {
             setTabBox();
         }
         if (currentTabIndex == 6)
         {
-
-            setTabTool();
+            if (InventoryFrameActive) ResetFunctionsPanel(FunctionsPage.Root);
+            else setTabTool();
         }
     }
 
     public void setTypeZone()
     {
+        if (Equals(GameCanvas.panel) && mainTabName != null && mainTabName.Length >= 7)
+        {
+            OpenFunctionsZonePage();
+            return;
+        }
         type = 3;
         setType(0);
         setTabZone();
@@ -1520,8 +1594,26 @@ public partial class Panel : IActionListener, IChatable
     public void popUpDetailInit(ChatPopup cp, string chat)
     {
         cp.isClip = false;
-        cp.sayWidth = 208;
-        cp.cx = 3 + X - ((X != 0) ? (Res.abs(cp.sayWidth - W) - 8) : 0);
+        bool dualBox = (BoxChestGridActive || BoxBagGridActive) && GameCanvas.panel != null && GameCanvas.panel2 != null;
+        int gapLeft = dualBox ? GameCanvas.panel.X + GameCanvas.panel.W : 0;
+        int gapRight = dualBox ? GameCanvas.panel2.X : 0;
+        int gapWidth = gapRight - gapLeft;
+        bool useCenterGap = dualBox && gapWidth >= 110;
+        if (useCenterGap)
+        {
+            cp.sayWidth = Mathf.Clamp(gapWidth - 12, 110, 210);
+            cp.cx = gapLeft + (gapWidth - cp.sayWidth) / 2;
+        }
+        else if (BoxChestGridActive || BoxBagGridActive)
+        {
+            cp.sayWidth = Mathf.Min(208, Mathf.Max(110, GameCanvas.w - 16));
+            cp.cx = Mathf.Clamp(X + (W - cp.sayWidth) / 2, 4, Mathf.Max(4, GameCanvas.w - cp.sayWidth - 4));
+        }
+        else
+        {
+            cp.sayWidth = 208;
+            cp.cx = 3 + X - ((position == 1) ? (Res.abs(cp.sayWidth - W) - 8) : 0);
+        }
         cp.says = mFont.tahoma_7_red.splitFontArray(chat, cp.sayWidth - 10);
         cp.delay = 10000000;
         cp.c = null;
@@ -1538,11 +1630,21 @@ public partial class Panel : IActionListener, IChatable
             ChatPopup.cmyText = 0;
             cp.isClip = true;
         }
-        cp.cy = GameCanvas.menu.menuY - cp.ch;
-        while (cp.cy < 10)
+        if (useCenterGap)
         {
-            cp.cy++;
-            GameCanvas.menu.menuY++;
+            int totalH = cp.ch + GameCanvas.menu.menuH + 6;
+            cp.cy = Mathf.Clamp((GameCanvas.h - totalH) / 2, 10, Mathf.Max(10, GameCanvas.h - totalH - 6));
+            GameCanvas.menu.menuX = Mathf.Clamp(gapLeft + (gapWidth - GameCanvas.menu.w) / 2, gapLeft + 4, Mathf.Max(gapLeft + 4, gapRight - GameCanvas.menu.w - 4));
+            GameCanvas.menu.menuY = Mathf.Min(GameCanvas.h - GameCanvas.menu.menuH - 4, cp.cy + cp.ch + 6);
+        }
+        else
+        {
+            cp.cy = GameCanvas.menu.menuY - cp.ch;
+            while (cp.cy < 10)
+            {
+                cp.cy++;
+                GameCanvas.menu.menuY++;
+            }
         }
         cp.mH = 0;
         cp.strY = 10;
@@ -1684,16 +1786,7 @@ public partial class Panel : IActionListener, IChatable
 
     public void show()
     {
-        if (GameCanvas.isTouch)
-        {
-            cmdClose.x = 198;
-            cmdClose.y = 3;
-        }
-        else
-        {
-            cmdClose.x = GameCanvas.w - 19;
-            cmdClose.y = GameCanvas.h - 19;
-        }
+        SetDefaultClosePosition();
         cmdClose.isPlaySoundButton = false;
         ChatPopup.currChatPopup = null;
         InfoDlg.hide();
@@ -1704,6 +1797,20 @@ public partial class Panel : IActionListener, IChatable
         if (isTypeShop())
         {
             Char.myCharz().setPartOld();
+        }
+    }
+
+    private void SetDefaultClosePosition()
+    {
+        if (GameCanvas.isTouch)
+        {
+            cmdClose.x = 198;
+            cmdClose.y = 3;
+        }
+        else
+        {
+            cmdClose.x = GameCanvas.w - 19;
+            cmdClose.y = GameCanvas.h - 19;
         }
     }
 
@@ -1736,6 +1843,27 @@ public partial class Panel : IActionListener, IChatable
     public void updateKey()
     {
         if (InventoryFrameActive && UpdateInventoryFrameInput()) return;
+        int offset = InventoryFrameActive ? 0 : SyncLegacyPanelLayout();
+        if (offset == 0)
+        {
+            UpdatePanelKeys();
+            return;
+        }
+        OffsetPanelPointer(-offset);
+        try { UpdatePanelKeys(); }
+        finally { OffsetPanelPointer(offset); }
+    }
+
+    private static void OffsetPanelPointer(int offset)
+    {
+        GameCanvas.px += offset;
+        GameCanvas.pxFirst += offset;
+        GameCanvas.pxLast += offset;
+        GameCanvas.pxMouse += offset;
+    }
+
+    private void UpdatePanelKeys()
+    {
         if ((chatTField != null && chatTField.isShow) || !GameCanvas.panel.isDoneCombine || InfoDlg.isShow)
         {
             return;
@@ -1883,14 +2011,8 @@ public partial class Panel : IActionListener, IChatable
                 case 18:
                     updateKeyScrollView();
                     break;
-                case 19:
-                    updateKeyOption();
-                    break;
-                case TYPE_GRAPHICS:
-                    updateKeyOption();
-                    break;
                 case 20:
-                    updateKeyOption();
+                    updateKeyScrollView();
                     break;
                 case 22:
                     updateKeyAuto();
@@ -2361,34 +2483,18 @@ public partial class Panel : IActionListener, IChatable
         {
             cmyQuest += 5;
         }
-        if (cmyQuest < 0)
-        {
-            cmyQuest = 0;
-        }
-        int num = indexRowMax * 12 - (hScroll - 60);
-        if (num < 0)
-        {
-            num = 0;
-        }
-        if (cmyQuest > num)
-        {
-            cmyQuest = num;
-        }
+        cmyQuest = Mathf.Clamp(cmyQuest, 0, scroll?.cmyLim ?? 0);
         if (scroll != null)
         {
             if (!GameCanvas.isTouch)
             {
-                scroll.cmy = cmyQuest;
+                scroll.cmy = scroll.cmtoY = cmyQuest;
             }
             scroll.updateKey();
         }
-        int num2 = xScroll + wScroll / 2 - 35;
-        int num3 = ((GameCanvas.h <= 300) ? 15 : 20);
-        int num4 = yScroll + hScroll - num3 - 15;
-        int px = GameCanvas.px;
-        int py = GameCanvas.py;
         keyTouchMapButton = -1;
-        if (isPaintMap && !GameScr.gI().isMapDocNhan() && px >= num2 && px <= num2 + 70 && py >= num4 && py <= num4 + 30 && (scroll == null || !scroll.pointerIsDowning))
+        if (ShowQuestMapButton && QuestMapButtonBounds.Contains(new Vector2(GameCanvas.px, GameCanvas.py))
+            && (scroll == null || !scroll.pointerIsDowning))
         {
             keyTouchMapButton = 1;
             if (GameCanvas.isPointerJustRelease)
@@ -2507,16 +2613,23 @@ public partial class Panel : IActionListener, IChatable
 
     public void updateScroolMouse(int a)
     {
+        if (ScrollFunctionsPanelMouse(a)) return;
         if (ScrollSkillPanelMouse(a)) return;
         if (ScrollInventoryBagMouse(a)) return;
-        if (TradeBagActive)
+        if (BoxDetailTabActive)
         {
-            if (TradeBagViewport.Contains(new Vector2(GameCanvas.pxMouse, GameCanvas.pyMouse)))
+            if (BoxDetailContainerRect.Contains(new Vector2(GameCanvas.pxMouse, GameCanvas.pyMouse)))
+                boxDetailScroll = Mathf.Clamp(boxDetailScroll - a * 18, 0, boxDetailScrollMax);
+            return;
+        }
+        if (AnyGridPanelActive)
+        {
+            if (GridPanelViewport.Contains(new Vector2(GameCanvas.pxMouse, GameCanvas.pyMouse)))
                 cmtoY = Mathf.Clamp(cmtoY - a * 24, 0, cmyLim);
             return;
         }
         bool flag = false;
-        if (GameCanvas.pxMouse > wScroll)
+        if (GameCanvas.pxMouse < xScroll || GameCanvas.pxMouse > xScroll + wScroll)
         {
             return;
         }
@@ -2554,15 +2667,20 @@ public partial class Panel : IActionListener, IChatable
 
     private void updateKeyScrollView()
     {
-        bool tradeBag = TradeBagActive;
-        if (currentListLength <= 0 && !tradeBag)
+        if (BoxDetailTabActive)
+        {
+            UpdateBoxDetailTabInput();
+            return;
+        }
+        bool gridPanel = AnyGridPanelActive;
+        if (currentListLength <= 0 && !gridPanel)
         {
             return;
         }
         bool flag = false;
-        if (tradeBag)
+        if (gridPanel)
         {
-            if (currentListLength > 0) MoveTradeBagSelection();
+            if (GridPanelSlotCount > 0) MoveGridPanelSelection();
         }
         else if (GameCanvas.keyPressed[(!Main.isPC) ? 2 : 21])
         {
@@ -2677,7 +2795,7 @@ public partial class Panel : IActionListener, IChatable
                 if (pointerDownTime > 5 && pointerDownFirstX == GameCanvas.py && !isDownWhenRunning)
                 {
                     pointerDownFirstX = -1000;
-                    selected = tradeBag ? TradeBagSlotAt(GameCanvas.px, GameCanvas.py)
+                    selected = gridPanel ? GridPanelSlotAt(GameCanvas.px, GameCanvas.py)
                         : (cmtoY + GameCanvas.py - yScroll) / ITEM_HEIGHT;
                     if (selected >= currentListLength)
                     {
@@ -2745,7 +2863,7 @@ public partial class Panel : IActionListener, IChatable
             cmRun = 0;
             cmtoY = cmy;
             pointerDownFirstX = -1000;
-            selected = tradeBag ? TradeBagSlotAt(GameCanvas.px, GameCanvas.py)
+            selected = gridPanel ? GridPanelSlotAt(GameCanvas.px, GameCanvas.py)
                 : (cmtoY + GameCanvas.py - yScroll) / ITEM_HEIGHT;
             if (selected >= currentListLength)
             {
@@ -2913,18 +3031,14 @@ public partial class Panel : IActionListener, IChatable
                         setTabTool();
                     }
                 }
-                if (currentTabIndex == 4)
-                {
-                    setTabMod();
-                }
                 if (currentTabIndex == 5)
                 {
                     setTabBox();
                 }
                 if (currentTabIndex == 6)
                 {
-
-                    setTabTool();
+                    if (InventoryFrameActive) ResetFunctionsPanel(FunctionsPage.Root);
+                    else setTabTool();
                 }
                 break;
             case 1:
@@ -2936,6 +3050,12 @@ public partial class Panel : IActionListener, IChatable
                     setTabBox();
                 }
                 if (currentTabIndex == 1)
+                {
+                    setTabInventory(resetSelect: true);
+                }
+                break;
+            case 7:
+                if (currentTabIndex == 0)
                 {
                     setTabInventory(resetSelect: true);
                 }
@@ -2984,7 +3104,7 @@ public partial class Panel : IActionListener, IChatable
     private void setTabTool()
     {
         SoundMn.gI().getSoundOption();
-        currentListLength = strTool.Length + (InventoryFrameActive ? 2 - (Char.myCharz().havePet ? 1 : 0) : 0);
+        currentListLength = strTool.Length;
         ITEM_HEIGHT = 24;
         selected = (GameCanvas.isTouch ? (-1) : 0);
         cmyLim = currentListLength * ITEM_HEIGHT - hScroll;
@@ -3232,6 +3352,13 @@ public partial class Panel : IActionListener, IChatable
 
     private void setTabBox()
     {
+        if (BoxChestGridActive)
+        {
+            RefreshGridPanelBounds();
+            cmy = cmtoY = Mathf.Clamp(cmyLast[currentTabIndex], 0, cmyLim);
+            selected = GameCanvas.isTouch ? -1 : 0;
+            return;
+        }
         currentListLength = Char.myCharz().arrItemBox.Length;
         ITEM_HEIGHT = 24;
         cmyLim = currentListLength * ITEM_HEIGHT - hScroll;
@@ -3253,6 +3380,16 @@ public partial class Panel : IActionListener, IChatable
 
     private void setTabInventory(bool resetSelect)
     {
+        if (BoxBagGridActive)
+        {
+            RefreshGridPanelBounds();
+            cmy = cmtoY = Mathf.Clamp(cmyLast[currentTabIndex], 0, cmyLim);
+            if (resetSelect)
+            {
+                selected = GameCanvas.isTouch ? -1 : GridPanelSelectedOffset;
+            }
+            return;
+        }
 
         currentListLength = Char.myCharz().arrItemBody.Length + Char.myCharz().arrItemBag.Length;
         ITEM_HEIGHT = 24;
@@ -3574,6 +3711,130 @@ public partial class Panel : IActionListener, IChatable
     public void paint(mGraphics g)
     {
         if (InventoryFrameActive) { PaintInventoryFrame(g); return; }
+        int offset = SyncLegacyPanelLayout();
+        if (!legacySafeArea)
+        {
+            PaintLegacyPanel(g, true);
+            return;
+        }
+
+        int paintOffset = offset + (position == 1 ? cmtoX - X : 0);
+        var matrix = GUI.matrix;
+        try
+        {
+            if (GameCanvas.panel.combineSuccess == -1) PaintLegacyBackdrop(g, offset);
+            GUI.matrix = matrix * Matrix4x4.Translate(new Vector3(paintOffset * mGraphics.zoomLevel, 0, 0));
+            PaintLegacyPanel(g, false);
+        }
+        finally { GUI.matrix = matrix; }
+    }
+
+    private bool legacySafeArea;
+    private int legacyCloseWidth, legacyCloseHeight;
+    private HorizontalAnchor LegacyEdge => position == 1 ? HorizontalAnchor.Right : HorizontalAnchor.Left;
+
+    internal Rect PanelInputBounds
+    {
+        get
+        {
+            if (InventoryFrameActive && HudLayout.ControlBounds.width < GameCanvas.w)
+                return HudLayout.GetRect(InventoryFrame.Root);
+            int offset = InventoryFrameActive ? 0 : SyncLegacyPanelLayout();
+            return new Rect(X + offset, Y, W, H);
+        }
+    }
+
+    internal bool ContainsPanelPointer()
+    {
+        Rect bounds = PanelInputBounds;
+        return GameCanvas.isPointer((int)bounds.x, (int)bounds.y, (int)bounds.width, (int)bounds.height);
+    }
+
+    private int SyncLegacyPanelLayout()
+    {
+        bool hasInsets = HudLayout.ControlBounds.width < GameCanvas.w;
+        if (!hasInsets && !legacySafeArea) return 0;
+        if (hasInsets && !legacySafeArea)
+        {
+            legacyCloseWidth = cmdClose.w;
+            legacyCloseHeight = cmdClose.h;
+        }
+        else if (!hasInsets)
+        {
+            SetDefaultClosePosition();
+            cmdClose.w = legacyCloseWidth;
+            cmdClose.h = legacyCloseHeight;
+        }
+        legacySafeArea = hasInsets;
+
+        bool compactBox = type == TYPE_BOX
+            || (type == TYPE_BODY && GameCanvas.panel != null && (GameCanvas.panel.type == TYPE_BOX || GameCanvas.panel.type == TYPE_SHOP));
+        int preferredWidth = compactBox
+            ? Mathf.Clamp(Mathf.RoundToInt(HudLayout.GetRect(InventoryFrame.Root).width), 140, Mathf.Min(WIDTH_PANEL + 16, Mathf.Max(140, (GameCanvas.w - 16) / 2)))
+            : WIDTH_PANEL + 42;
+        bool paired = GameCanvas.panel2 != null && GameCanvas.panel2.isShow;
+        Rect dock = hasInsets ? HudLayout.DockPanel(LegacyEdge, preferredWidth, paired) : new Rect(0, 0, preferredWidth, GameCanvas.h);
+        int nextWidth = (int)dock.width;
+        int nextX = position == 1 ? GameCanvas.w - nextWidth + 2 : 0;
+        if (W != nextWidth || X != nextX)
+        {
+            if (position == 1)
+            {
+                cmx += nextX - X;
+                cmtoX += nextX - X;
+            }
+            else
+            {
+                if (cmx > 0) cmx = Mathf.Max(0, cmx + nextWidth - W);
+                if (cmtoX > 0) cmtoX = Mathf.Max(0, cmtoX + nextWidth - W);
+            }
+            X = nextX;
+            W = nextWidth;
+            xScroll = X + 2;
+            wScroll = W - 4;
+            if (compactBox && currentTabName.Length > 1)
+            {
+                TAB_W = Mathf.Max(40, (wScroll - 2) / currentTabName.Length);
+                startTabPos = xScroll + 1;
+            }
+            else
+            {
+                TAB_W = W / 7 - 1 + (currentTabName.Length < 5 ? 5 : 0);
+                startTabPos = xScroll + wScroll / 2 - currentTabName.Length * TAB_W / 2;
+            }
+        }
+
+        if (hasInsets && cmdClose.img != null)
+        {
+            cmdClose.w = cmdClose.img.getWidth();
+            cmdClose.h = cmdClose.img.getHeight();
+            cmdClose.x = X + W - cmdClose.w - 3;
+            cmdClose.y = 3;
+        }
+        return hasInsets ? (int)dock.x - X : 0;
+    }
+
+    private void PaintLegacyBackdrop(mGraphics g, int offset)
+    {
+        Rect dock = new Rect(X + offset, Y, W, H);
+        Rect backdrop = HudLayout.PanelBackdrop(dock, LegacyEdge);
+        // The frame follows the legacy opening/closing animation; the bleed travels with it.
+        int animation = (position == 1 ? cmtoX : 0) - cmx;
+        int left = (int)backdrop.x + animation;
+        GameScr.resetTranslate(g);
+        InventoryFrame.Clip(g, HudLayout.ScreenBounds);
+        GameCanvas.paintz.paintFrameSimple(left, Y, (int)backdrop.width, H, g);
+        g.setColor(InventoryFrame.SlotBackground);
+        g.fillRect(left + 1, Y + 1, (int)backdrop.width - 2, 49);
+        if (ShowsLegacyMoney)
+        {
+            g.setColor(InventoryFrame.MoneyBackground);
+            g.fillRect(left + 1, H - 20, (int)backdrop.width - 2, 19);
+        }
+    }
+
+    private void PaintLegacyPanel(mGraphics g, bool paintFrame)
+    {
         g.translate(-g.getTranslateX(), -g.getTranslateY() + mGraphics.addYWhenOpenKeyBoard);
         g.translate(-cmx, 0);
         g.translate(X, Y);
@@ -3585,7 +3846,7 @@ public partial class Panel : IActionListener, IChatable
             }
             return;
         }
-        GameCanvas.paintz.paintFrameSimple(X, Y, W, H, g);
+        if (paintFrame) GameCanvas.paintz.paintFrameSimple(X, Y, W, H, g);
         try
         {
             paintTopInfo(g);
@@ -3594,6 +3855,7 @@ public partial class Panel : IActionListener, IChatable
         {
         }
         paintBottomMoneyInfo(g);
+        if (!paintFrame) g.setClip(X + 1, Y, W - 2, H);
         paintTab(g);
         switch (type)
         {
@@ -3621,10 +3883,6 @@ public partial class Panel : IActionListener, IChatable
                         paintClans(g);
                     }
                 }
-                if (currentTabIndex == 4)
-                {
-                    paintModTabs(g);
-                }
                 if (currentTabIndex == 5)
                 {
                     paintBox(g);
@@ -3640,11 +3898,15 @@ public partial class Panel : IActionListener, IChatable
             case 2:
                 if (currentTabIndex == 0)
                 {
-                    paintBox(g);
+                    PaintBoxChestGrid(g);
                 }
-                if (currentTabIndex == 1)
+                else if (currentTabIndex == 1)
                 {
-                    paintInventory(g);
+                    PaintBoxBagGrid(g);
+                }
+                else if (BoxDetailTabActive)
+                {
+                    PaintBoxDetailTab(g);
                 }
                 break;
             case 3:
@@ -3654,7 +3916,9 @@ public partial class Panel : IActionListener, IChatable
                 paintMap(g);
                 break;
             case 7:
-                paintInventory(g);
+                if (BoxDetailTabActive) PaintBoxDetailTab(g);
+                else if (BoxBagGridActive) PaintBoxBagGrid(g);
+                else paintInventory(g);
                 break;
             case 8:
                 paintLogChat(g);
@@ -3714,12 +3978,6 @@ public partial class Panel : IActionListener, IChatable
             case 18:
                 paintFlagChange(g);
                 break;
-            case 19:
-                paintOption(g);
-                break;
-            case TYPE_GRAPHICS:
-                paintGraphics(g);
-                break;
             case 20:
                 paintAccount(g);
                 break;
@@ -3737,10 +3995,25 @@ public partial class Panel : IActionListener, IChatable
                 break;
         }
         GameScr.resetTranslate(g);
+        if (!paintFrame && position == 1) g.translate(X - cmtoX, 0);
         paintDetail(g);
         if (cmx == cmtoX && !GameCanvas.menu.showMenu)
         {
-            cmdClose.paint(g);
+            if (IsModernShopOrBoxPanel)
+            {
+                Rect closeRect = new Rect(X + W - 21, 3, 18, 18);
+                cmdClose.x = (int)closeRect.x;
+                cmdClose.y = (int)closeRect.y;
+                cmdClose.w = (int)closeRect.width;
+                cmdClose.h = (int)closeRect.height;
+                InventoryFrame.Clip(g, new Rect(X, Y, W, H));
+                InventoryFrame.Rounded(g, closeRect, InventoryFrame.EquipmentBackground);
+                g.drawImage(imgX, (int)closeRect.center.x, (int)closeRect.center.y, mGraphics.HCENTER | mGraphics.VCENTER);
+            }
+            else
+            {
+                cmdClose.paint(g);
+            }
         }
         if (tabIcon != null && tabIcon.isShow)
         {
@@ -3749,6 +4022,7 @@ public partial class Panel : IActionListener, IChatable
         g.translate(-g.getTranslateX(), -g.getTranslateY());
         g.translate(X, Y);
         g.translate(-cmx, 0);
+        InventoryFrame.Clip(g, HudLayout.ScreenBounds);
     }
 
     private void paintShop(mGraphics g)
@@ -3818,10 +4092,8 @@ public partial class Panel : IActionListener, IChatable
                 {
                     continue;
                 }
-                g.setColor((i != selected) ? 15196114 : 16383818);
-                g.fillRect(num2, num3, num4, h);
-                g.setColor((i != selected) ? 9993045 : 9541120);
-                g.fillRect(num5, num6, num7, num8);
+                InventoryFrame.PaintSection(g, new Rect(xScroll, num3, wScroll, h), (i != selected) ? InventoryFrame.EquipmentBackground : InventoryFrame.Accent);
+                InventoryFrame.Rounded(g, new Rect(num5 + 2, num6 + 1, num7 - 2, num8 - 2), (i != selected) ? InventoryFrame.SlotBackground : 9541120);
                 Item item = array[i];
                 if (item != null)
                 {
@@ -3860,32 +4132,11 @@ public partial class Panel : IActionListener, IChatable
                             }
                         }
                     }
-                    mFont2.drawString(g, item.template.name + text, num2 + 5, num3 + 1, 0);
-                    string text2 = string.Empty;
-                    if (item.itemOption != null && item.itemOption.Length >= 1)
-                    {
-                        if (item.itemOption[0] != null && item.itemOption[0].optionTemplate.id != 102 && item.itemOption[0].optionTemplate.id != 107)
-                        {
-                            text2 += item.itemOption[0].getOptionString();
-                        }
-                        mFont mFont3 = mFont.tahoma_7_blue;
-                        if (item.compare < 0 && item.template.type != 5)
-                        {
-                            mFont3 = mFont.tahoma_7_red;
-                        }
-                        if (typeShop == 2 && item.itemOption.Length > 1 && item.buyType != -1)
-                        {
-                            text2 += string.Empty;
-                        }
-                        if (typeShop != 2 || (typeShop == 2 && item.buyType <= 1))
-                        {
-                            mFont3.drawString(g, text2, num2 + 5, num3 + 11, 0);
-                        }
-                    }
+                    mFont2.drawString(g, item.template.name + text, num2 + 5, num3 + 6, 0);
                     if (item.buySpec > 0)
                     {
-                        SmallImage.drawSmallImage(g, item.iconSpec, num2 + num4 - 7, num3 + 9, 0, 3);
-                        mFont.tahoma_7b_blue.drawString(g, Res.formatNumber(item.buySpec), num2 + num4 - 15, num3 + 1, mFont.RIGHT);
+                        SmallImage.drawSmallImage(g, item.iconSpec, num2 + num4 - 12, num3 + 11, 0, 3);
+                        mFont.tahoma_7b_blue.drawString(g, Res.formatNumber(item.buySpec), num2 + num4 - 22, num3 + 6, mFont.RIGHT);
                     }
                     if (item.buyCoin != 0 || item.buyGold != 0)
                     {
@@ -3895,26 +4146,26 @@ public partial class Panel : IActionListener, IChatable
                             {
                                 if (item.buyCoin > 0)
                                 {
-                                    g.drawImage(imgXu, num2 + num4 - 7, num3 + 7, 3);
-                                    mFont.tahoma_7b_dark.drawString(g, Res.formatNumber(item.buyCoin), num2 + num4 - 15, num3 + 1, mFont.RIGHT);
+                                    g.drawImage(imgXu, num2 + num4 - 12, num3 + 7, 3);
+                                    mFont.tahoma_7b_dark.drawString(g, Res.formatNumber(item.buyCoin), num2 + num4 - 22, num3 + 1, mFont.RIGHT);
                                 }
                                 if (item.buyGold > 0)
                                 {
-                                    g.drawImage(imgLuong, num2 + num4 - 7, num3 + 7 + 11, 3);
-                                    mFont.tahoma_7b_green.drawString(g, Res.formatNumber(item.buyGold), num2 + num4 - 15, num3 + 12, mFont.RIGHT);
+                                    g.drawImage(imgLuong, num2 + num4 - 12, num3 + 7 + 11, 3);
+                                    mFont.tahoma_7b_green.drawString(g, Res.formatNumber(item.buyGold), num2 + num4 - 22, num3 + 12, mFont.RIGHT);
                                 }
                             }
                             else
                             {
                                 if (item.buyCoin > 0)
                                 {
-                                    g.drawImage(imgXu, num2 + num4 - 7, num3 + 7, 3);
-                                    mFont.tahoma_7b_dark.drawString(g, Res.formatNumber(item.buyCoin), num2 + num4 - 15, num3 + 1, mFont.RIGHT);
+                                    g.drawImage(imgXu, num2 + num4 - 12, num3 + 11, 3);
+                                    mFont.tahoma_7b_dark.drawString(g, Res.formatNumber(item.buyCoin), num2 + num4 - 22, num3 + 6, mFont.RIGHT);
                                 }
                                 if (item.buyGold > 0)
                                 {
-                                    g.drawImage(imgLuong, num2 + num4 - 7, num3 + 7, 3);
-                                    mFont.tahoma_7b_green.drawString(g, Res.formatNumber(item.buyGold), num2 + num4 - 15, num3 + 1, mFont.RIGHT);
+                                    g.drawImage(imgLuong, num2 + num4 - 12, num3 + 11, 3);
+                                    mFont.tahoma_7b_green.drawString(g, Res.formatNumber(item.buyGold), num2 + num4 - 22, num3 + 6, mFont.RIGHT);
                                 }
                             }
                         }
@@ -3924,30 +4175,30 @@ public partial class Panel : IActionListener, IChatable
                             {
                                 if (item.buyCoin > 0)
                                 {
-                                    g.drawImage(imgXu, num2 + num4 - 7, num3 + 7, 3);
+                                    g.drawImage(imgXu, num2 + num4 - 12, num3 + 7, 3);
                                     mFont2 = ((Char.myCharz().xu >= item.buyCoin) ? mFont.tahoma_7b_dark : mFont.tahoma_7b_red);
-                                    mFont2.drawString(g, Res.formatNumber2(item.buyCoin), num2 + num4 - 15, num3 + 1, mFont.RIGHT);
+                                    mFont2.drawString(g, Res.formatNumber2(item.buyCoin), num2 + num4 - 22, num3 + 1, mFont.RIGHT);
                                 }
                                 if (item.buyGold > 0)
                                 {
-                                    g.drawImage(imgLuong, num2 + num4 - 7, num3 + 7 + 11, 3);
+                                    g.drawImage(imgLuong, num2 + num4 - 12, num3 + 7 + 11, 3);
                                     mFont2 = ((Char.myCharz().luong >= item.buyGold) ? mFont.tahoma_7b_green : mFont.tahoma_7b_red);
-                                    mFont2.drawString(g, Res.formatNumber2(item.buyGold), num2 + num4 - 15, num3 + 12, mFont.RIGHT);
+                                    mFont2.drawString(g, Res.formatNumber2(item.buyGold), num2 + num4 - 22, num3 + 12, mFont.RIGHT);
                                 }
                             }
                             else
                             {
                                 if (item.buyCoin > 0)
                                 {
-                                    g.drawImage(imgXu, num2 + num4 - 7, num3 + 7, 3);
+                                    g.drawImage(imgXu, num2 + num4 - 12, num3 + 7, 3);
                                     mFont2 = ((Char.myCharz().xu >= item.buyCoin) ? mFont.tahoma_7b_dark : mFont.tahoma_7b_red);
-                                    mFont2.drawString(g, Res.formatNumber2(item.buyCoin), num2 + num4 - 15, num3 + 1, mFont.RIGHT);
+                                    mFont2.drawString(g, Res.formatNumber2(item.buyCoin), num2 + num4 - 22, num3 + 1, mFont.RIGHT);
                                 }
                                 if (item.buyGold > 0)
                                 {
-                                    g.drawImage(imgLuong, num2 + num4 - 7, num3 + 7, 3);
+                                    g.drawImage(imgLuong, num2 + num4 - 12, num3 + 7, 3);
                                     mFont2 = ((Char.myCharz().luong >= item.buyGold) ? mFont.tahoma_7b_green : mFont.tahoma_7b_red);
-                                    mFont2.drawString(g, Res.formatNumber2(item.buyGold), num2 + num4 - 15, num3 + 1, mFont.RIGHT);
+                                    mFont2.drawString(g, Res.formatNumber2(item.buyGold), num2 + num4 - 22, num3 + 1, mFont.RIGHT);
                                 }
                                 try
                                 {
@@ -3956,7 +4207,7 @@ public partial class Panel : IActionListener, IChatable
                                     {
                                         mFont2 = mFont.tahoma_7b_green;
                                     }
-                                    mFont2.drawString(g, item.nameNguoiKyGui, num2 + num4, num3 + 1 + mFont.tahoma_7b_red.getHeight(), mFont.RIGHT);
+                                    mFont2.drawString(g, item.nameNguoiKyGui, num2 + num4 - 6, num3 + 1 + mFont.tahoma_7b_red.getHeight(), mFont.RIGHT);
                                 }
                                 catch (Exception)
                                 {
@@ -3980,34 +4231,34 @@ public partial class Panel : IActionListener, IChatable
                 }
                 if (item.buyType == 1)
                 {
-                    mFont.tahoma_7_green.drawString(g, mResources.dangban, num2 + num4 - 5, num3 + 1, mFont.RIGHT);
+                    mFont.tahoma_7_green.drawString(g, mResources.dangban, num2 + num4 - 6, num3 + 1, mFont.RIGHT);
                     if (item.buyCoin != -1)
                     {
-                        g.drawImage(imgXu, num2 + num4 - 7, num3 + 19, 3);
-                        mFont.tahoma_7b_dark.drawString(g, Res.formatNumber2(item.buyCoin), num2 + num4 - 15, num3 + 13, mFont.RIGHT);
+                        g.drawImage(imgXu, num2 + num4 - 12, num3 + 19, 3);
+                        mFont.tahoma_7b_dark.drawString(g, Res.formatNumber2(item.buyCoin), num2 + num4 - 22, num3 + 13, mFont.RIGHT);
                     }
                     else if (item.buyGold != -1)
                     {
-                        g.drawImage(imgLuongKhoa, num2 + num4 - 7, num3 + 17, 3);
-                        mFont.tahoma_7b_red.drawString(g, Res.formatNumber2(item.buyGold), num2 + num4 - 15, num3 + 11, mFont.RIGHT);
+                        g.drawImage(imgLuong, num2 + num4 - 12, num3 + 17, 3);
+                        mFont.tahoma_7b_green.drawString(g, Res.formatNumber2(item.buyGold), num2 + num4 - 22, num3 + 11, mFont.RIGHT);
                     }
                 }
                 else if (item.buyType == 2)
                 {
-                    mFont.tahoma_7b_blue.drawString(g, mResources.daban, num2 + num4 - 5, num3 + 1, mFont.RIGHT);
+                    mFont.tahoma_7b_blue.drawString(g, mResources.daban, num2 + num4 - 6, num3 + 1, mFont.RIGHT);
                     if (item.buyCoin != -1)
                     {
-                        g.drawImage(imgXu, num2 + num4 - 7, num3 + 17, 3);
-                        mFont.tahoma_7b_dark.drawString(g, Res.formatNumber2(item.buyCoin), num2 + num4 - 15, num3 + 11, mFont.RIGHT);
+                        g.drawImage(imgXu, num2 + num4 - 12, num3 + 17, 3);
+                        mFont.tahoma_7b_dark.drawString(g, Res.formatNumber2(item.buyCoin), num2 + num4 - 22, num3 + 11, mFont.RIGHT);
                     }
                     else if (item.buyGold != -1)
                     {
-                        g.drawImage(imgLuongKhoa, num2 + num4 - 7, num3 + 17, 3);
-                        mFont.tahoma_7b_red.drawString(g, Res.formatNumber2(item.buyGold), num2 + num4 - 15, num3 + 11, mFont.RIGHT);
+                        g.drawImage(imgLuong, num2 + num4 - 12, num3 + 17, 3);
+                        mFont.tahoma_7b_green.drawString(g, Res.formatNumber2(item.buyGold), num2 + num4 - 22, num3 + 11, mFont.RIGHT);
                     }
                 }
             }
-            paintScrollArrow(g);
+            PaintModernScrollRail(g);
         }
         catch (Exception)
         {
@@ -4031,27 +4282,6 @@ public partial class Panel : IActionListener, IChatable
         }
     }
 
-    private void paintModTabs(mGraphics g)
-    {
-        g.setClip(xScroll, yScroll, wScroll, hScroll);
-        g.translate(0, -cmy);
-        for (int i = 0; i < MenuGiaoDien.menuMod.Length; i++)
-        {
-            int x = xScroll;
-            int num = yScroll + i * ITEM_HEIGHT;
-            int num2 = wScroll - 1;
-            int num3 = ITEM_HEIGHT - 1;
-            if (num - cmy <= yScroll + hScroll && num - cmy >= yScroll - ITEM_HEIGHT)
-            {
-                g.setColor((i != selected) ? 15196114 : 16383818);
-                g.fillRect(x, num, num2, num3);
-                mFont.tahoma_7b_dark.drawString(g, i + 1 + ". " + MenuGiaoDien.menuMod[i], xScroll + 2, num, mFont.LEFT);
-                mFont.tahoma_7_blue.drawString(g, "Status: " + (MenuGiaoDien.getArrMod()[i] ? "ON" : "OFF"), xScroll + 10, num + num3 - 11, 0);
-            }
-        }
-        paintScrollArrow(g);
-    }
-
     private void paintTools(mGraphics g)
     {
         g.setClip(xScroll, yScroll, wScroll, hScroll);
@@ -4069,7 +4299,7 @@ public partial class Panel : IActionListener, IChatable
             g.setColor((i != selected) ? 15196114 : 16383818);
             g.fillRect(num, num2, num3, h);
             int tool = InventoryToolIndex(i);
-            string label = tool < strTool.Length ? strTool[tool] : tool == strTool.Length ? "Giao diện" : "Rương đồ";
+            string label = strTool[tool];
             if (label == mResources.change_account) label = GuestCredentials.AccountMenuLabel;
             mFont.tahoma_7b_dark.drawString(g, label, xScroll + wScroll / 2, num2 + 6, mFont.CENTER);
             if (!label.Equals(mResources.gameInfo))
@@ -4280,26 +4510,25 @@ public partial class Panel : IActionListener, IChatable
             {
                 continue;
             }
-            g.setColor((i != selected) ? 15196114 : 16383818);
-            g.fillRect(num2, num3, num4, h);
+            InventoryFrame.PaintSection(g, new Rect(xScroll, num3, wScroll, h), (i != selected) ? InventoryFrame.EquipmentBackground : InventoryFrame.Accent);
             Item item = arrItemBox[i];
-            g.setColor((i != selected) ? 9993045 : 9541120);
+            int boxIconColor = (i != selected) ? InventoryFrame.SlotBackground : 9541120;
             if (item != null)
             {
                 if (item.isHaveOption(34))
                 {
-                    g.setColor((i != selected) ? color1[0] : color2[0]);
+                    boxIconColor = (i != selected) ? color1[0] : color2[0];
                 }
                 else if (item.isHaveOption(35))
                 {
-                    g.setColor((i != selected) ? color1[1] : color2[1]);
+                    boxIconColor = (i != selected) ? color1[1] : color2[1];
                 }
                 else if (item.isHaveOption(36))
                 {
-                    g.setColor((i != selected) ? color1[2] : color2[2]);
+                    boxIconColor = (i != selected) ? color1[2] : color2[2];
                 }
             }
-            g.fillRect(num5, num6, num7, num8);
+            InventoryFrame.Rounded(g, new Rect(num5 + 2, num6 + 1, num7 - 2, num8 - 2), boxIconColor);
             if (item == null)
             {
                 continue;
@@ -4352,7 +4581,7 @@ public partial class Panel : IActionListener, IChatable
                 mFont.tahoma_7_yellow.drawString(g, "x" + item.quantity, num5 + num7, num6 + 13, 1);
             }
         }
-        paintScrollArrow(g);
+        PaintModernScrollRail(g);
     }
 
     public Member getCurrMember()
@@ -4477,14 +4706,16 @@ public partial class Panel : IActionListener, IChatable
                 continue;
             }
             mFont.tahoma_7_green2.drawString(g, item.template.name, num + 5, num2 + 1, 0);
-            string text = string.Empty;
+            string[] description = flagDescriptionLines[i];
+            if (description != null)
+            {
+                for (int line = 0; line < description.Length; line++)
+                {
+                    mFont.tahoma_7_blue.drawString(g, description[line], num + 5, num2 + 11 + line * 10, 0);
+                }
+            }
             if (item.itemOption != null && item.itemOption.Length >= 1)
             {
-                if (item.itemOption[0] != null && item.itemOption[0].optionTemplate.id != 102 && item.itemOption[0].optionTemplate.id != 107)
-                {
-                    text += item.itemOption[0].getOptionString();
-                }
-                mFont.tahoma_7_blue.drawString(g, text, num + 5, num2 + 11, 0);
                 SmallImage.drawSmallImage(g, item.template.iconID, num4 + num6 / 2, num5 + num7 / 2, 0, 3);
             }
         }
@@ -5009,8 +5240,15 @@ public partial class Panel : IActionListener, IChatable
                 continue;
             }
             Item item = ((!flag) ? arrItemBag[num2] : arrItemBody[num]);
-            g.setColor((i == selected) ? 16383818 : ((!flag) ? 15723751 : 15196114));
-            g.fillRect(num3, num4, num5, h);
+            if (IsModernShopOrBoxPanel)
+            {
+                InventoryFrame.PaintSection(g, new Rect(xScroll, num4, wScroll, h), (i == selected) ? InventoryFrame.Accent : ((!flag) ? 15723751 : InventoryFrame.EquipmentBackground));
+            }
+            else
+            {
+                g.setColor((i == selected) ? 16383818 : ((!flag) ? 15723751 : 15196114));
+                g.fillRect(num3, num4, num5, h);
+            }
             int iconColor = (i == selected) ? 9541120 : ((!flag) ? 11837316 : 9993045);
             if (item != null)
             {
@@ -5027,11 +5265,17 @@ public partial class Panel : IActionListener, IChatable
                     iconColor = (i != selected) ? color1[2] : color2[2];
                 }
             }
-            g.setColor(iconColor);
-            g.fillRect(num6, num7, num8, num9);
             if (item != null && item.isSelect && GameCanvas.panel.type == 12)
             {
-                g.setColor((i != selected) ? 6047789 : 7040779);
+                iconColor = (i != selected) ? 6047789 : 7040779;
+            }
+            if (IsModernShopOrBoxPanel)
+            {
+                InventoryFrame.Rounded(g, new Rect(num6 + 2, num7 + 1, num8 - 2, num9 - 2), iconColor);
+            }
+            else
+            {
+                g.setColor(iconColor);
                 g.fillRect(num6, num7, num8, num9);
             }
             if (item == null)
@@ -5087,7 +5331,8 @@ public partial class Panel : IActionListener, IChatable
                 mFont.tahoma_7_yellow.drawString(g, "x" + item.quantity, num6 + num8, num7 + 13, 1);
             }
         }
-        paintScrollArrow(g);
+        if (IsModernShopOrBoxPanel) PaintModernScrollRail(g);
+        else paintScrollArrow(g);
     }
 
     private void paintTab(mGraphics g)
@@ -5111,20 +5356,6 @@ public partial class Panel : IActionListener, IChatable
             g.setColor(13524492);
             g.fillRect(X + 1, 78, W - 2, 1);
             mFont.tahoma_7b_dark.drawString(g, mResources.autoFunction, xScroll + wScroll / 2, 59, mFont.CENTER);
-            return;
-        }
-        if (type == 19)
-        {
-            g.setColor(13524492);
-            g.fillRect(X + 1, 78, W - 2, 1);
-            mFont.tahoma_7b_dark.drawString(g, mResources.option, xScroll + wScroll / 2, 59, mFont.CENTER);
-            return;
-        }
-        if (type == TYPE_GRAPHICS)
-        {
-            g.setColor(13524492);
-            g.fillRect(X + 1, 78, W - 2, 1);
-            mFont.tahoma_7b_dark.drawString(g, "Đồ họa", xScroll + wScroll / 2, 59, mFont.CENTER);
             return;
         }
         if (type == 18)
@@ -5204,7 +5435,7 @@ public partial class Panel : IActionListener, IChatable
             g.fillRect(X + 1, 78, W - 2, 1);
             return;
         }
-        if (type == 7)
+        if (type == 7 && currentTabName.Length <= 1)
         {
             mFont.tahoma_7b_dark.drawString(g, mResources.trangbi, startTabPos + TAB_W / 2, 59, mFont.CENTER);
             g.setColor(13524492);
@@ -5263,21 +5494,21 @@ public partial class Panel : IActionListener, IChatable
         g.fillRect(1, 78, W - 2, 1);
     }
 
+    private bool IsModernShopOrBoxPanel => type == 1 || type == 2 || type == 7 || type == 17;
+
+    private bool ShowsLegacyMoney => type != 13 || (currentTabIndex != 2 && !Equals(GameCanvas.panel2));
+
+    private void PaintModernScrollRail(mGraphics g, bool undoScrollTranslate = true)
+    {
+        if (undoScrollTranslate && cmyLim > 0 && hScroll > 0) g.translate(0, cmy);
+        InventoryFrame.Clip(g, HudLayout.ScreenBounds);
+    }
+
     private void paintBottomMoneyInfo(mGraphics g)
     {
-        if (type != 13 || (currentTabIndex != 2 && !Equals(GameCanvas.panel2)))
+        if (ShowsLegacyMoney)
         {
-            g.setClip(0, 0, GameCanvas.w, GameCanvas.h);
-            g.setColor(11837316);
-            g.fillRect(X + 1, H - 15, W - 2, 14);
-            g.setColor(13524492);
-            g.fillRect(X + 1, H - 15, W - 2, 1);
-            g.drawImage(imgXu, X + 11, H - 7, 3);
-            g.drawImage(imgLuong, X + 90, H - 8, 3);
-            mFont.tahoma_7_yellow.drawString(g, Res.FormatNumberVIP(Char.myCharz().xu) + string.Empty, X + 24, H - 13, mFont.LEFT, mFont.tahoma_7_grey);
-            mFont.tahoma_7_yellow.drawString(g, Char.myCharz().luong + string.Empty, X + 100, H - 13, mFont.LEFT, mFont.tahoma_7_grey);
-            g.drawImage(imgLuongKhoa, X + 145, H - 8, 3);
-            mFont.tahoma_7_yellow.drawString(g, Char.myCharz().luongKhoa + string.Empty, X + 155, H - 13, mFont.LEFT, mFont.tahoma_7_grey);
+            PaintInventoryMoneyRow(g, new Rect(X + 1, H - 20, W - 2, 19));
         }
     }
 
@@ -5578,15 +5809,10 @@ public partial class Panel : IActionListener, IChatable
                         paintToolInfo(g);
                     }
                 }
-                if (currentTabIndex == 4)
-                {
-                    SmallImage.drawSmallImage(g, Char.myCharz().avatarz(), X + 25, 50, 0, 33);
-                    paintToolInfoMod(g);
-                }
-                else if (currentTabIndex == 5)
+                if (currentTabIndex == 5)
                 {
                     SmallImage.drawSmallImage(g, 526, X + 25, 50, 0, 33);
-                    paintToolInfoMod(g);
+                    paintToolInfo(g);
                 }
                 else if (currentTabIndex == 6)
                 {
@@ -5611,10 +5837,14 @@ public partial class Panel : IActionListener, IChatable
                     SmallImage.drawSmallImage(g, 526, X + 25, 50, 0, 33);
                     paintItemBoxInfo(g);
                 }
-                if (currentTabIndex == 1)
+                else
                 {
-                    SmallImage.drawSmallImage(g, Char.myCharz().avatarz(), X + 25, 50, 0, 33);
-                    paintItemBodyBagInfo(g);
+                    Item[] bagItems = Char.myCharz().arrItemBag;
+                    int bagUsed = 0;
+                    int bagTotal = bagItems?.Length ?? 0;
+                    for (int i = 0; i < bagTotal; i++) if (bagItems[i] != null) bagUsed++;
+                    mFont.tahoma_7b_white.drawString(g, "Hành trang", X + 10, 10, mFont.LEFT, mFont.tahoma_7b_dark);
+                    mFont.tahoma_7_yellow.drawString(g, "Đã dùng: " + bagUsed + "/" + bagTotal + " ô", X + 10, 26, mFont.LEFT, mFont.tahoma_7_grey);
                 }
                 break;
             case 3:
@@ -5626,6 +5856,21 @@ public partial class Panel : IActionListener, IChatable
                 paintMapInfo(g);
                 break;
             case 7:
+                if (GameCanvas.panel != null && (GameCanvas.panel.type == TYPE_BOX || GameCanvas.panel.type == TYPE_SHOP))
+                {
+                    Item[] bagItems = Char.myCharz().arrItemBag;
+                    int bagUsed = 0;
+                    int bagTotal = bagItems?.Length ?? 0;
+                    for (int i = 0; i < bagTotal; i++) if (bagItems[i] != null) bagUsed++;
+                    mFont.tahoma_7b_white.drawString(g, "Hành trang", X + 10, 10, mFont.LEFT, mFont.tahoma_7b_dark);
+                    mFont.tahoma_7_yellow.drawString(g, "Đã dùng: " + bagUsed + "/" + bagTotal + " ô", X + 10, 26, mFont.LEFT, mFont.tahoma_7_grey);
+                }
+                else
+                {
+                    SmallImage.drawSmallImage(g, Char.myCharz().avatarz(), X + 25, 50, 0, 33);
+                    paintMyInfo(g);
+                }
+                break;
             case 17:
                 SmallImage.drawSmallImage(g, Char.myCharz().avatarz(), X + 25, 50, 0, 33);
                 paintMyInfo(g);
@@ -5704,11 +5949,6 @@ public partial class Panel : IActionListener, IChatable
             case 18:
                 SmallImage.drawSmallImage(g, Char.myCharz().avatarz(), X + 25, 50, 0, 33);
                 paintMyInfo(g);
-                break;
-            case 19:
-            case TYPE_GRAPHICS:
-                SmallImage.drawSmallImage(g, Char.myCharz().avatarz(), X + 25, 50, 0, 33);
-                paintToolInfo(g);
                 break;
             case 20:
                 SmallImage.drawSmallImage(g, Char.myCharz().avatarz(), X + 25, 50, 0, 33);
@@ -5869,18 +6109,25 @@ public partial class Panel : IActionListener, IChatable
         }
     }
 
+    private Rect QuestMapButtonBounds => new Rect(xScroll + wScroll / 2 - 35,
+        yScroll + hScroll - (GameCanvas.h <= 300 ? 15 : 20) - 15, 70, 30);
+
+    private bool ShowQuestMapButton => isPaintMap && !GameScr.gI().isMapDocNhan() && !GameScr.gI().isMapFize();
+    private int QuestScrollHeight => Mathf.Max(0, hScroll - 35);
+    private readonly Dictionary<(mFont Font, string Text, int Width), string[]> questWrappedLines = new Dictionary<(mFont, string, int), string[]>();
+
     public void paintTask(mGraphics g)
     {
-        int num = ((GameCanvas.h <= 300) ? 15 : 20);
-        if (isPaintMap && !GameScr.gI().isMapDocNhan() && !GameScr.gI().isMapFize())
+        if (ShowQuestMapButton)
         {
-            g.drawImage((keyTouchMapButton != 1) ? GameScr.imgLbtn : GameScr.imgLbtnFocus, xScroll + wScroll / 2, yScroll + hScroll - num, 3);
-            mFont.tahoma_7b_dark.drawString(g, mResources.map, xScroll + wScroll / 2, yScroll + hScroll - (num + 5), mFont.CENTER);
+            Rect button = QuestMapButtonBounds;
+            g.drawImage(keyTouchMapButton != 1 ? GameScr.imgLbtn : GameScr.imgLbtnFocus, (int)button.center.x, (int)button.center.y, 3);
+            mFont.tahoma_7b_dark.drawString(g, mResources.map, (int)button.center.x, (int)button.center.y - 5, mFont.CENTER);
         }
         xstart = xScroll + 5;
         ystart = yScroll + 14;
         yPaint = ystart;
-        g.setClip(xScroll, yScroll, wScroll, hScroll - 35);
+        g.setClip(xScroll, yScroll, wScroll, QuestScrollHeight);
         if (scroll != null)
         {
             if (scroll.cmy > 0)
@@ -5889,22 +6136,46 @@ public partial class Panel : IActionListener, IChatable
             }
             if (scroll.cmy < scroll.cmyLim)
             {
-                g.drawRegion(Mob.imgHP, 0, 0, 9, 6, 0, xScroll + wScroll - 12, yScroll + hScroll - 45, 0);
+                g.drawRegion(Mob.imgHP, 0, 0, 9, 6, 0, xScroll + wScroll - 12, yScroll + QuestScrollHeight - 10, 0);
             }
             g.translate(0, -scroll.cmy);
         }
-        indexRowMax = 0;
+        void DrawLine(mFont font, string text, int x, int y, int align)
+        {
+            int width = Mathf.Max(2 * font.getHeight(), align == mFont.CENTER ? wScroll - 20 : xScroll + wScroll - x - 5);
+            yPaint = y;
+            if (string.IsNullOrEmpty(text)) return;
+            if (font.getWidth(text) <= width && text.IndexOf('\n') < 0)
+            {
+                font.drawString(g, text, x, y, align);
+                return;
+            }
+            var key = (font, text, width);
+            if (!questWrappedLines.TryGetValue(key, out string[] lines))
+            {
+                if (questWrappedLines.Count >= 64) questWrappedLines.Clear();
+                lines = font.splitFontArray(text, width);
+                questWrappedLines.Add(key, lines);
+            }
+            for (int line = 0; line < lines.Length; line++)
+            {
+                yPaint = y + line * 12;
+                font.drawString(g, lines[line], x, yPaint, align);
+            }
+        }
+
         if (indexMenu == 0)
         {
             bool flag = false;
             if (Char.myCharz().taskMaint != null)
             {
-                for (int i = 0; i < Char.myCharz().taskMaint.names.Length; i++)
+                yPaint -= 5;
+                foreach (string name in Char.myCharz().taskMaint.names)
                 {
-                    mFont.tahoma_7_grey.drawString(g, Char.myCharz().taskMaint.names[i], xScroll + wScroll / 2, yPaint - 5 + i * 12, mFont.CENTER);
-                    indexRowMax++;
+                    DrawLine(mFont.tahoma_7_grey, name, xScroll + wScroll / 2, yPaint, mFont.CENTER);
+                    yPaint += 12;
                 }
-                yPaint += (Char.myCharz().taskMaint.names.Length - 1) * 12;
+                yPaint -= 7;
                 int num2 = 0;
                 string empty = string.Empty;
                 for (int j = 0; j < Char.myCharz().taskMaint.subNames.Length; j++)
@@ -5924,7 +6195,7 @@ public partial class Panel : IActionListener, IChatable
                                 }
                                 if (Char.myCharz().taskMaint.count == Char.myCharz().taskMaint.counts[j])
                                 {
-                                    mFont.tahoma_7.drawString(g, empty, xstart + 5, yPaint += 12, 0);
+                                    DrawLine(mFont.tahoma_7, empty, xstart + 5, yPaint += 12, 0);
                                 }
                                 else
                                 {
@@ -5933,11 +6204,11 @@ public partial class Panel : IActionListener, IChatable
                                     {
                                         flag = true;
                                         tahoma_7_grey = mFont.tahoma_7_blue;
-                                        tahoma_7_grey.drawString(g, empty, xstart + 5 + ((tahoma_7_grey == mFont.tahoma_7_blue && GameCanvas.gameTick % 20 > 10) ? (GameCanvas.gameTick % 4 / 2) : 0), yPaint += 12, 0);
+                                        DrawLine(tahoma_7_grey, empty, xstart + 5 + ((tahoma_7_grey == mFont.tahoma_7_blue && GameCanvas.gameTick % 20 > 10) ? (GameCanvas.gameTick % 4 / 2) : 0), yPaint += 12, 0);
                                     }
                                     else
                                     {
-                                        tahoma_7_grey.drawString(g, "- ...", xstart + 5 + ((tahoma_7_grey == mFont.tahoma_7_blue && GameCanvas.gameTick % 20 > 10) ? (GameCanvas.gameTick % 4 / 2) : 0), yPaint += 12, 0);
+                                        DrawLine(tahoma_7_grey, "- ...", xstart + 5 + ((tahoma_7_grey == mFont.tahoma_7_blue && GameCanvas.gameTick % 20 > 10) ? (GameCanvas.gameTick % 4 / 2) : 0), yPaint += 12, 0);
                                     }
                                 }
                             }
@@ -5948,7 +6219,7 @@ public partial class Panel : IActionListener, IChatable
                                     string text2 = empty;
                                     empty = text2 + " (" + Char.myCharz().taskMaint.counts[j] + "/" + Char.myCharz().taskMaint.counts[j] + ")";
                                 }
-                                mFont.tahoma_7_white.drawString(g, empty, xstart + 5, yPaint += 12, 0);
+                                DrawLine(mFont.tahoma_7_white, empty, xstart + 5, yPaint += 12, 0);
                             }
                             else
                             {
@@ -5961,17 +6232,17 @@ public partial class Panel : IActionListener, IChatable
                                 {
                                     flag = true;
                                     tahoma_7_grey2 = mFont.tahoma_7_blue;
-                                    tahoma_7_grey2.drawString(g, empty, xstart + 5 + ((tahoma_7_grey2 == mFont.tahoma_7_blue && GameCanvas.gameTick % 20 > 10) ? (GameCanvas.gameTick % 4 / 2) : 0), yPaint += 12, 0);
+                                    DrawLine(tahoma_7_grey2, empty, xstart + 5 + ((tahoma_7_grey2 == mFont.tahoma_7_blue && GameCanvas.gameTick % 20 > 10) ? (GameCanvas.gameTick % 4 / 2) : 0), yPaint += 12, 0);
                                 }
                                 else
                                 {
-                                    tahoma_7_grey2.drawString(g, "- ...", xstart + 5 + ((tahoma_7_grey2 == mFont.tahoma_7_blue && GameCanvas.gameTick % 20 > 10) ? (GameCanvas.gameTick % 4 / 2) : 0), yPaint += 12, 0);
+                                    DrawLine(tahoma_7_grey2, "- ...", xstart + 5 + ((tahoma_7_grey2 == mFont.tahoma_7_blue && GameCanvas.gameTick % 20 > 10) ? (GameCanvas.gameTick % 4 / 2) : 0), yPaint += 12, 0);
                                 }
                             }
                         }
                         else if (Char.myCharz().taskMaint.index > j)
                         {
-                            mFont.tahoma_7_white.drawString(g, empty, xstart + 5, yPaint += 12, 0);
+                            DrawLine(mFont.tahoma_7_white, empty, xstart + 5, yPaint += 12, 0);
                         }
                         else
                         {
@@ -5980,14 +6251,14 @@ public partial class Panel : IActionListener, IChatable
                             {
                                 flag = true;
                                 tahoma_7_grey3 = mFont.tahoma_7_blue;
-                                tahoma_7_grey3.drawString(g, empty, xstart + 5 + ((tahoma_7_grey3 == mFont.tahoma_7_blue && GameCanvas.gameTick % 20 > 10) ? (GameCanvas.gameTick % 4 / 2) : 0), yPaint += 12, 0);
+                                DrawLine(tahoma_7_grey3, empty, xstart + 5 + ((tahoma_7_grey3 == mFont.tahoma_7_blue && GameCanvas.gameTick % 20 > 10) ? (GameCanvas.gameTick % 4 / 2) : 0), yPaint += 12, 0);
                             }
                             else
                             {
-                                tahoma_7_grey3.drawString(g, "- ...", xstart + 5 + ((tahoma_7_grey3 == mFont.tahoma_7_blue && GameCanvas.gameTick % 20 > 10) ? (GameCanvas.gameTick % 4 / 2) : 0), yPaint += 12, 0);
+                                DrawLine(tahoma_7_grey3, "- ...", xstart + 5 + ((tahoma_7_grey3 == mFont.tahoma_7_blue && GameCanvas.gameTick % 20 > 10) ? (GameCanvas.gameTick % 4 / 2) : 0), yPaint += 12, 0);
                             }
                         }
-                        indexRowMax++;
+
                     }
                     else if (Char.myCharz().taskMaint.index <= j)
                     {
@@ -5998,14 +6269,14 @@ public partial class Panel : IActionListener, IChatable
                             flag = true;
                             mFont2 = mFont.tahoma_7_blue;
                         }
-                        mFont2.drawString(g, empty, xstart + 5 + ((mFont2 == mFont.tahoma_7_blue && GameCanvas.gameTick % 20 > 10) ? (GameCanvas.gameTick % 4 / 2) : 0), yPaint += 12, 0);
+                        DrawLine(mFont2, empty, xstart + 5 + ((mFont2 == mFont.tahoma_7_blue && GameCanvas.gameTick % 20 > 10) ? (GameCanvas.gameTick % 4 / 2) : 0), yPaint += 12, 0);
                     }
                 }
                 yPaint += 5;
                 for (int k = 0; k < Char.myCharz().taskMaint.details.Length; k++)
                 {
-                    mFont.tahoma_7_green2.drawString(g, Char.myCharz().taskMaint.details[k], xstart + 5, yPaint += 12, 0);
-                    indexRowMax++;
+                    DrawLine(mFont.tahoma_7_green2, Char.myCharz().taskMaint.details[k], xstart + 5, yPaint += 12, 0);
+
                 }
             }
             else
@@ -6021,26 +6292,11 @@ public partial class Panel : IActionListener, IChatable
                 {
                     empty2 = mResources.TASK_INPUT_CLASS;
                 }
-                else
+                else if (taskNpcId >= 0 && taskMapId >= 0)
                 {
-                    if (taskNpcId < 0 || taskMapId < 0)
-                    {
-                        return;
-                    }
                     empty2 = mResources.DES_TASK[0] + Npc.arrNpcTemplate[taskNpcId].name + mResources.DES_TASK[1] + TileMap.mapNames[taskMapId] + mResources.DES_TASK[2];
                 }
-                string[] array = mFont.tahoma_7_white.splitFontArray(empty2, 150);
-                for (int l = 0; l < array.Length; l++)
-                {
-                    if (l == 0)
-                    {
-                        mFont.tahoma_7_white.drawString(g, array[l], xstart + 5, yPaint = ystart, 0);
-                    }
-                    else
-                    {
-                        mFont.tahoma_7_white.drawString(g, array[l], xstart + 5, yPaint += 12, 0);
-                    }
-                }
+                DrawLine(mFont.tahoma_7_white, empty2, xstart + 5, ystart, mFont.LEFT);
             }
         }
         else if (indexMenu == 1)
@@ -6049,25 +6305,27 @@ public partial class Panel : IActionListener, IChatable
             for (int m = 0; m < Char.myCharz().taskOrders.size(); m++)
             {
                 TaskOrder taskOrder = (TaskOrder)Char.myCharz().taskOrders.elementAt(m);
-                mFont.tahoma_7_white.drawString(g, taskOrder.name, xstart + 5, yPaint += 12, 0);
+                DrawLine(mFont.tahoma_7_white, taskOrder.name, xstart + 5, yPaint += 12, 0);
                 if (taskOrder.count == taskOrder.maxCount)
                 {
-                    mFont.tahoma_7_white.drawString(g, ((taskOrder.taskId != 0) ? mResources.KILLBOSS : mResources.KILL) + " " + Mob.arrMobTemplate[taskOrder.killId].name + " (" + taskOrder.count + "/" + taskOrder.maxCount + ")", xstart + 5, yPaint += 12, 0);
+                    DrawLine(mFont.tahoma_7_white, ((taskOrder.taskId != 0) ? mResources.KILLBOSS : mResources.KILL) + " " + Mob.arrMobTemplate[taskOrder.killId].name + " (" + taskOrder.count + "/" + taskOrder.maxCount + ")", xstart + 5, yPaint += 12, 0);
                 }
                 else
                 {
-                    mFont.tahoma_7_blue.drawString(g, ((taskOrder.taskId != 0) ? mResources.KILLBOSS : mResources.KILL) + " " + Mob.arrMobTemplate[taskOrder.killId].name + " (" + taskOrder.count + "/" + taskOrder.maxCount + ")", xstart + 5, yPaint += 12, 0);
+                    DrawLine(mFont.tahoma_7_blue, ((taskOrder.taskId != 0) ? mResources.KILLBOSS : mResources.KILL) + " " + Mob.arrMobTemplate[taskOrder.killId].name + " (" + taskOrder.count + "/" + taskOrder.maxCount + ")", xstart + 5, yPaint += 12, 0);
                 }
-                indexRowMax += 3;
-                inforW = popupW - 25;
-                paintMultiLine(g, mFont.tahoma_7_grey, taskOrder.description, xstart + 5, yPaint += 12, 0);
+                DrawLine(mFont.tahoma_7_grey, taskOrder.description, xstart + 5, yPaint += 12, 0);
                 yPaint += 12;
             }
         }
-        if (scroll == null)
+        indexRowMax = Mathf.CeilToInt((yPaint - yScroll + 12) / 12f);
+        if (scroll == null || scroll.xPos != xScroll || scroll.yPos != yScroll || scroll.width != wScroll
+            || scroll.height != QuestScrollHeight || scroll.nITEM != indexRowMax)
         {
+            int previousOffset = scroll?.cmy ?? 0;
             scroll = new Scroll();
-            scroll.setStyle(indexRowMax, 12, xScroll, yScroll, wScroll, hScroll - num - 40, styleUPDOWN: true, 1);
+            scroll.setStyle(indexRowMax, 12, xScroll, yScroll, wScroll, QuestScrollHeight, styleUPDOWN: true, 1);
+            scroll.cmy = scroll.cmtoY = Mathf.Clamp(previousOffset, 0, scroll.cmyLim);
         }
     }
 
@@ -6154,6 +6412,7 @@ public partial class Panel : IActionListener, IChatable
             return;
         }
         cp = null;
+        functionsSocialList = false;
         if (isTypeShop() || TileMap.mapID == 45)
         {
             Char.myCharz().resetPartTemp();
@@ -6225,6 +6484,7 @@ public partial class Panel : IActionListener, IChatable
         }
         mSystem.gcc();
         isClanOption = false;
+        if (type == 0) functionsSocialList = false;
         if (type != 4)
         {
             if (type == 24)
@@ -6247,19 +6507,15 @@ public partial class Panel : IActionListener, IChatable
                     cmx = (cmtoX = 0);
                 }
             }
-            else if (type == TYPE_GRAPHICS)
-            {
-                setTypeOption();
-                cmx = (cmtoX = 0);
-            }
-            else if (type == 18 || type == 19 || type == 20)
+            else if (type == 18 || type == 20)
             {
                 setTypeMain();
                 cmx = (cmtoX = 0);
             }
             else if (type == 8 || type == 11 || type == 16)
             {
-                setTypeAccount();
+                if (functionsSocialList) SetTypeMain(true);
+                else setTypeAccount();
                 cmx = (cmtoX = 0);
             }
             else
@@ -6424,12 +6680,6 @@ public partial class Panel : IActionListener, IChatable
                         break;
                     case 18:
                         doFireChangeFlag();
-                        break;
-                    case 19:
-                        doFireOption();
-                        break;
-                    case TYPE_GRAPHICS:
-                        doFireGraphics();
                         break;
                     case 20:
                         doFireAccount();
@@ -6771,6 +7021,11 @@ public partial class Panel : IActionListener, IChatable
         if (currItem != null)
         {
             Char.myCharz().setPartTemp(currItem.headTemp, currItem.bodyTemp, currItem.legTemp, currItem.bagTemp);
+            if (GameCanvas.panel2 != null && GameCanvas.panel2.type == TYPE_BODY)
+            {
+                GameCanvas.panel2.OpenBoxDetailTab(currItem, myVector);
+                return;
+            }
             GameCanvas.menu.startAt(myVector, X, (selected + 1) * ITEM_HEIGHT - cmy + yScroll);
             addItemDetail(currItem);
         }
@@ -6833,7 +7088,10 @@ public partial class Panel : IActionListener, IChatable
                     if (currItem.template.id == 454)
                     {
                         myVector.addElement(new Command(mResources.USE, this, 2001, currItem));
-                        Hud.MobileQuickItems.AddAssignmentCommands(myVector, currItem);
+                        if (!BoxBagGridActive)
+                        {
+                            Hud.MobileQuickItems.AddAssignmentCommands(myVector, currItem);
+                        }
                     }
                     else
                     {
@@ -6851,7 +7109,10 @@ public partial class Panel : IActionListener, IChatable
                 else
                 {
                     myVector.addElement(new Command(mResources.USE, this, 2001, currItem));
-                    Hud.MobileQuickItems.AddAssignmentCommands(myVector, currItem);
+                    if (!BoxBagGridActive)
+                    {
+                        Hud.MobileQuickItems.AddAssignmentCommands(myVector, currItem);
+                    }
                 }
                 if (currItem.isTypeBody() && Equals(GameCanvas.panel))
                 {
@@ -6914,6 +7175,7 @@ public partial class Panel : IActionListener, IChatable
                     }
                 }
                 if (detailOnly) { inventoryDetailCommands = myVector; return; }
+                if (BoxBagGridActive) { OpenBoxDetailTab(currItem, myVector); return; }
                 if (InventoryFrameActive && currentTabIndex == 1) { OpenInventoryItemDetail(currItem); return; }
                 GameCanvas.menu.startAt(myVector, X, (selected + 1) * ITEM_HEIGHT - cmy + yScroll);
                 addItemDetail(currItem);
@@ -6955,17 +7217,9 @@ public partial class Panel : IActionListener, IChatable
         if (selected < strTool.Length && strTool[selected] == mResources.change_account) {
             EmailLinkFlow.Open(); return;
         }
-        if (InventoryFrameActive && selected >= strTool.Length) {
-            if (selected == strTool.Length) { CloseInventoryBagDetail(); inventoryAppearanceFromSettings = false; SelectInventoryFrameTab(4); }
-            else if (selected == strTool.Length + 1) {
-                if (Char.myCharz().arrItemBox == null) { GameCanvas.startOKDlg("Chưa có dữ liệu rương. Hãy mở rương tại NPC."); return; }
-                CloseInventoryBagDetail(); currentTabIndex = 5; selected = -1; cp = null; setTabBox(); Hud.HudLayout.Invalidate();
-            }
-            return;
-        }
         if (SoundMn.IsDelAcc && selected == strTool.Length - 1)
         {
-            Service.gI().sendDelAcc();
+            AskToDeleteFunctionsAccount();
             return;
         }
         if (!Char.myCharz().havePet)
@@ -7004,7 +7258,9 @@ public partial class Panel : IActionListener, IChatable
                     setTypeAccount();
                     break;
                 case 7:
-                    setTypeOption();
+                    setTypeMain();
+                    SelectInventoryFrameTab(6);
+                    ResetFunctionsPanel(FunctionsPage.Settings);
                     break;
                 case 9:
                     if (GameCanvas.loginScr.isLogin2)
@@ -7052,7 +7308,9 @@ public partial class Panel : IActionListener, IChatable
                 setTypeAccount();
                 break;
             case 8:
-                setTypeOption();
+                setTypeMain();
+                SelectInventoryFrameTab(6);
+                ResetFunctionsPanel(FunctionsPage.Settings);
                 break;
             case 10:
                 if (GameCanvas.loginScr.isLogin2)
@@ -7608,17 +7866,12 @@ public partial class Panel : IActionListener, IChatable
                     doFireClanOption();
                 }
             }
-            if (currentTabIndex == 4)
-            {
-                doFireModTabs();
-            }
             if (currentTabIndex == 5)
             {
                 doFireBoxInvenTab();
             }
             if (currentTabIndex == 6)
             {
-
                 doFireTool();
             }
         }
@@ -7627,106 +7880,6 @@ public partial class Panel : IActionListener, IChatable
             Res.outz("Throw ex " + ex.StackTrace);
         }
     }
-
-    private void doFireModTabs()
-    {
-        if (selected < 0)
-        {
-            return;
-        }
-
-        switch (selected)
-        {
-            case 0:
-                DoHoa.MapLuoi = !DoHoa.MapLuoi;
-                Rms.saveRMSInt("mapLuoi", DoHoa.MapLuoi ? 1 : 0);
-                break;
-
-            case 1:
-                ModProCuongLe.hienThiDoKH = !ModProCuongLe.hienThiDoKH;
-                if (ModProCuongLe.hienThiDoKH)
-                {
-                    MainMod.infoTrainGold = false;
-                    ModProCuongLe.petw = false;
-                    MainMod.GoldCurrent = 0L;
-                    ModProCuongLe.charw = false;
-                }
-                break;
-
-            case 2:
-                MainMod.infoTrainGold = !MainMod.infoTrainGold;
-                if (MainMod.infoTrainGold)
-                {
-                    ModProCuongLe.hienThiDoKH = false;
-                    ModProCuongLe.petw = false;
-                    MainMod.GoldCurrent = Char.myCharz().xu;
-                    ModProCuongLe.charw = false;
-                    MainMod.GoldUpdate = Char.myCharz().xu;
-                }
-                else
-                {
-                    MainMod.GoldUpdateRealTime = 0L;
-                }
-                break;
-
-            case 3:
-                ModProCuongLe.charw = !ModProCuongLe.charw;
-                if (ModProCuongLe.charw)
-                {
-                    MainMod.infoTrainGold = false;
-                    ModProCuongLe.hienThiDoKH = false;
-                    ModProCuongLe.petw = false;
-                }
-                MainMod.GoldCurrent = 0L;
-                break;
-
-            case 4:
-                if (!MainMod.AutoCapCha)
-                {
-                    string dataFolder = "Data";
-                    string keyFile = Path.Combine(dataFolder, "keyAPI.ini");
-
-                    bool ready = true;
-
-                    if (!Directory.Exists(dataFolder))
-                    {
-                        Directory.CreateDirectory(dataFolder);
-                        ready = false;
-                    }
-
-                    if (!File.Exists(keyFile))
-                    {
-                        File.WriteAllText(keyFile, "");
-                        ready = false;
-                    }
-
-                    string keyContent = File.ReadAllText(keyFile).Trim();
-                    if (string.IsNullOrEmpty(keyContent))
-                    {
-                        ready = false;
-                    }
-
-                    if (!ready)
-                    {
-                        GameScr.info1.addInfo("Vui lòng nhập key API ở QLTK mục khác!", 0);
-                        MainMod.AutoCapCha = false;
-                    }
-                    else
-                    {
-                        MainMod.AutoCapCha = true;
-                        MainMod.countCaptchaSolved = 0;
-                        GameScr.info1.addInfo("Auto Giải Capcha: Bật!", 0);
-                    }
-                }
-                else
-                {
-                    MainMod.AutoCapCha = false;
-                    GameScr.info1.addInfo("Auto Giải Capcha: Tắt!", 0);
-                }
-                break;
-        }
-    }
-
 
     private void doFireSkill()
     {
@@ -7821,7 +7974,7 @@ public partial class Panel : IActionListener, IChatable
                 Item item2 = Char.myCharz().arrItemBag[b];
                 if (item2 != null)
                 {
-                    myVector.addElement(new Command(mResources.move_to_chest, this, 1001, item2));
+                    myVector.addElement(new Command(BoxBagGridActive ? "Cất rương" : mResources.move_to_chest, this, 1001, item2));
                     if (item2.IsPetItem || item2.isTypeBody())
                     {
                         myVector.addElement(new Command(mResources.USE, this, 2000, item2));
@@ -7829,7 +7982,10 @@ public partial class Panel : IActionListener, IChatable
                     else
                     {
                         myVector.addElement(new Command(mResources.USE, this, 2001, item2));
-                        Hud.MobileQuickItems.AddAssignmentCommands(myVector, item2);
+                        if (!BoxBagGridActive)
+                        {
+                            Hud.MobileQuickItems.AddAssignmentCommands(myVector, item2);
+                        }
                     }
                     currItem = item2;
                 }
@@ -7839,13 +7995,19 @@ public partial class Panel : IActionListener, IChatable
                 Item item3 = Char.myCharz().arrItemBody[selected];
                 if (item3 != null)
                 {
-                    myVector.addElement(new Command(mResources.move_to_chest2, this, 1002, item3));
+                    myVector.addElement(new Command(BoxBagGridActive ? "Cất rương" : mResources.move_to_chest2, this, 1002, item3));
                     currItem = item3;
                 }
             }
         }
         if (currItem != null)
         {
+            if (BoxChestGridActive || BoxBagGridActive)
+            {
+                Panel detailOwner = GameCanvas.panel2 != null ? GameCanvas.panel2 : GameCanvas.panel;
+                detailOwner.OpenBoxDetailTab(currItem, myVector);
+                return;
+            }
             myVector.addElement(new Command(mResources.MOVEOUT, this, 2003, currItem));
             GameCanvas.menu.startAt(myVector, X, (selected + 1) * ITEM_HEIGHT - cmy + yScroll);
             addItemDetail(currItem);
@@ -7876,6 +8038,22 @@ public partial class Panel : IActionListener, IChatable
 
     public void perform(int idAction, object p)
     {
+        if (idAction == ConfirmFunctionsAccountDeletion)
+        {
+            GameCanvas.endDlg();
+            if (SoundMn.IsDelAcc) Service.gI().sendDelAcc();
+            return;
+        }
+        if (idAction == ConfirmFunctionsFlagChange)
+        {
+            GameCanvas.endDlg();
+            if (p is int flagIndex)
+            {
+                Service.gI().getFlag(1, (sbyte)flagIndex);
+                hideNow();
+            }
+            return;
+        }
         if (idAction == 9999)
         {
             TopInfo topInfo = (TopInfo)p;
@@ -8995,210 +9173,6 @@ public partial class Panel : IActionListener, IChatable
         }
     }
 
-    public void setTypeOption()
-    {
-        type = 19;
-        setType(0);
-        setTabOption();
-        cmx = (cmtoX = 0);
-    }
-
-    private void setTabOption()
-    {
-        SoundMn.gI().getStrOption();
-        currentListLength = strCauhinh.Length;
-        ITEM_HEIGHT = 24;
-        selected = (GameCanvas.isTouch ? (-1) : 0);
-        cmyLim = currentListLength * ITEM_HEIGHT - hScroll;
-        if (cmyLim < 0)
-        {
-            cmyLim = 0;
-        }
-        cmy = (cmtoY = cmyLast[currentTabIndex]);
-        if (cmy < 0)
-        {
-            cmy = (cmtoY = 0);
-        }
-        if (cmy > cmyLim)
-        {
-            cmy = (cmtoY = cmyLim);
-        }
-    }
-
-    private void paintOption(mGraphics g)
-    {
-        g.setClip(xScroll, yScroll, wScroll, hScroll);
-        g.translate(0, -cmy);
-        for (int i = 0; i < strCauhinh.Length; i++)
-        {
-            int x = xScroll;
-            int num = yScroll + i * ITEM_HEIGHT;
-            int num2 = wScroll - 1;
-            int h = ITEM_HEIGHT - 1;
-            if (num - cmy <= yScroll + hScroll && num - cmy >= yScroll - ITEM_HEIGHT)
-            {
-                g.setColor((i != selected) ? 15196114 : 16383818);
-                g.fillRect(x, num, num2, h);
-                mFont.tahoma_7b_dark.drawString(g, strCauhinh[i], xScroll + 25, num + 6, mFont.LEFT);
-            }
-        }
-        paintScrollArrow(g);
-    }
-
-    private void doFireOption()
-    {
-        if (selected < 0)
-        {
-            return;
-        }
-        int appearanceIndex = strCauhinh.Length - (Hud.HudLayout.IsMobileLayout ? 1 : 2);
-        int graphicsIndex = appearanceIndex - 1;
-        if (selected == graphicsIndex)
-        {
-            setTypeGraphics();
-            return;
-        }
-        if (selected == appearanceIndex)
-        {
-            OpenInventoryAppearanceSettings();
-            return;
-        }
-        // This PC-only row is appended after all original options; their indices stay intact.
-        if (!Hud.HudLayout.IsMobileLayout && selected == strCauhinh.Length - 1)
-        {
-            Hud.CombatPcHud.ToggleKeyLabels();
-            SoundMn.gI().getStrOption();
-            return;
-        }
-        switch (selected)
-        {
-            case 0:
-                SoundMn.gI().AuraToolOption();
-                break;
-            case 1:
-                SoundMn.gI().AuraToolOption2();
-                break;
-            case 2:
-                SoundMn.gI().soundToolOption();
-                break;
-            case 3:
-                if (Main.isPC)
-                {
-                    GameCanvas.startYesNoDlg("Đổi kích thước màn hình? Game sẽ thoát. Hãy mở lại để áp dụng cấu hình mới.", new Command(mResources.YES, this, 170391, null), new Command(mResources.NO, this, 4005, null));
-                }
-                else
-                {
-                    SoundMn.gI().CaseSizeScr();
-                }
-                break;
-            case 4:
-                if (!Main.isPC)
-                {
-                    SoundMn.gI().CaseAnalog();
-                }
-                break;
-        }
-    }
-
-    public void setTypeGraphics()
-    {
-        type = TYPE_GRAPHICS;
-        setType(0);
-        setTabGraphics();
-        cmx = (cmtoX = 0);
-    }
-
-    private void setTabGraphics()
-    {
-        RefreshGraphicsRows();
-        currentListLength = strDoHoa.Length;
-        ITEM_HEIGHT = 24;
-        selected = (GameCanvas.isTouch ? (-1) : 0);
-        cmyLim = currentListLength * ITEM_HEIGHT - hScroll;
-        if (cmyLim < 0)
-        {
-            cmyLim = 0;
-        }
-        cmy = (cmtoY = 0);
-    }
-
-    private static void RefreshGraphicsRows()
-    {
-        const string on = "[x]   ";
-        const string off = "[  ]   ";
-        GraphicsPreset? preset = GraphicsSettings.CurrentPreset;
-        strDoHoa = new string[7]
-        {
-            (preset == GraphicsPreset.High ? on : off) + "Mức: Cao",
-            (preset == GraphicsPreset.Medium ? on : off) + "Mức: Trung bình",
-            (preset == GraphicsPreset.Low ? on : off) + "Mức: Thấp",
-            (GraphicsSettings.SecondaryBackground ? on : off) + "Lớp nền phụ",
-            (GraphicsSettings.SkillEffects ? on : off) + "Hiệu ứng skill",
-            (GraphicsSettings.HideOtherPlayers ? on : off) + "Ẩn người & pet",
-            (GraphicsSettings.FpsCap ? on : off) + "Giới hạn 30 FPS"
-        };
-    }
-
-    private void paintGraphics(mGraphics g)
-    {
-        if (strDoHoa == null)
-        {
-            RefreshGraphicsRows();
-        }
-        g.setClip(xScroll, yScroll, wScroll, hScroll);
-        g.translate(0, -cmy);
-        for (int i = 0; i < strDoHoa.Length; i++)
-        {
-            int x = xScroll;
-            int num = yScroll + i * ITEM_HEIGHT;
-            int num2 = wScroll - 1;
-            int h = ITEM_HEIGHT - 1;
-            if (num - cmy <= yScroll + hScroll && num - cmy >= yScroll - ITEM_HEIGHT)
-            {
-                g.setColor((i != selected) ? 15196114 : 16383818);
-                g.fillRect(x, num, num2, h);
-                mFont.tahoma_7b_dark.drawString(g, strDoHoa[i], xScroll + 15, num + 6, mFont.LEFT);
-            }
-        }
-        paintScrollArrow(g);
-    }
-
-    private void doFireGraphics()
-    {
-        if (selected < 0)
-        {
-            return;
-        }
-        switch (selected)
-        {
-            case 0:
-                GraphicsSettings.ApplyPreset(GraphicsPreset.High);
-                break;
-            case 1:
-                GraphicsSettings.ApplyPreset(GraphicsPreset.Medium);
-                break;
-            case 2:
-                GraphicsSettings.ApplyPreset(GraphicsPreset.Low);
-                break;
-            case 3:
-                GraphicsSettings.ToggleSecondaryBackground();
-                break;
-            case 4:
-                GraphicsSettings.ToggleSkillEffects();
-                break;
-            case 5:
-                GraphicsSettings.ToggleHideOtherPlayers();
-                break;
-            case 6:
-                GraphicsSettings.ToggleFpsCap();
-                break;
-            default:
-                return;
-        }
-        RefreshGraphicsRows();
-        SoundMn.gI().getStrOption();
-    }
-
     public void setTypeAccount()
     {
         type = 20;
@@ -9209,73 +9183,9 @@ public partial class Panel : IActionListener, IChatable
 
     private void setTabAccount()
     {
-        if (Main.IphoneVersionApp)
-        {
-            strAccount = new string[4]
-            {
-                mResources.inventory_Pass,
-                mResources.friend,
-                mResources.enemy,
-                mResources.msg
-            };
-            if (GameScr.canAutoPlay)
-            {
-                strAccount = new string[5]
-                {
-                    mResources.inventory_Pass,
-                    mResources.friend,
-                    mResources.enemy,
-                    mResources.msg,
-                    mResources.autoFunction
-                };
-            }
-        }
-        else
-        {
-            strAccount = new string[5]
-            {
-                mResources.inventory_Pass,
-                mResources.friend,
-                mResources.enemy,
-                mResources.msg,
-                mResources.charger
-            };
-            if (GameScr.canAutoPlay)
-            {
-                strAccount = new string[6]
-                {
-                    mResources.inventory_Pass,
-                    mResources.friend,
-                    mResources.enemy,
-                    mResources.msg,
-                    mResources.charger,
-                    mResources.autoFunction
-                };
-            }
-            if ((mSystem.clientType == 2 || mSystem.clientType == 7) && mResources.language != 2)
-            {
-                strAccount = new string[5]
-                {
-                    mResources.inventory_Pass,
-                    mResources.friend,
-                    mResources.enemy,
-                    mResources.msg,
-                    mResources.charger
-                };
-                if (GameScr.canAutoPlay)
-                {
-                    strAccount = new string[6]
-                    {
-                        mResources.inventory_Pass,
-                        mResources.friend,
-                        mResources.enemy,
-                        mResources.msg,
-                        mResources.charger,
-                        mResources.autoFunction
-                    };
-                }
-            }
-        }
+        strAccount = Main.IphoneVersionApp
+            ? new[] { mResources.inventory_Pass, mResources.friend, mResources.enemy, mResources.msg }
+            : new[] { mResources.inventory_Pass, mResources.friend, mResources.enemy, mResources.msg, mResources.charger };
         currentListLength = strAccount.Length;
         ITEM_HEIGHT = 24;
         selected = (GameCanvas.isTouch ? (-1) : 0);
@@ -9317,13 +9227,19 @@ public partial class Panel : IActionListener, IChatable
 
     private void doFireAccount()
     {
-        if (selected < 0)
+        if (selected >= 0 && selected < currentListLength)
         {
-            return;
+            ActivateAccountAction((AccountAction)selected);
         }
-        switch (selected)
+    }
+
+    private enum AccountAction { AccessCode, Friends, Enemies, Messages, TopUp }
+
+    private void ActivateAccountAction(AccountAction action)
+    {
+        switch (action)
         {
-            case 0:
+            case AccountAction.AccessCode:
                 GameCanvas.endDlg();
                 if (chatTField == null)
                 {
@@ -9352,15 +9268,15 @@ public partial class Panel : IActionListener, IChatable
                     chatTField.tfChat.strInfo = chatTField.strChat;
                 }
                 break;
-            case 1:
+            case AccountAction.Friends:
                 Service.gI().friend(0, -1);
                 InfoDlg.showWait();
                 break;
-            case 2:
+            case AccountAction.Enemies:
                 Service.gI().enemy(0, -1);
                 InfoDlg.showWait();
                 break;
-            case 3:
+            case AccountAction.Messages:
                 setTypeMessage();
                 if (chatTField == null)
                 {
@@ -9370,7 +9286,7 @@ public partial class Panel : IActionListener, IChatable
                     chatTField.parentScreen = GameCanvas.panel;
                 }
                 break;
-            case 4:
+            case AccountAction.TopUp:
                 if (mResources.language == 2)
                 {
                     string url = "http://dragonball.indonaga.com/coda/?username=" + GameCanvas.loginScr.tfUser.getText();
@@ -9387,7 +9303,7 @@ public partial class Panel : IActionListener, IChatable
                     }
                 }
                 hideNow();
-                if (Char.myCharz().taskMaint.taskId <= 10)
+                if (Char.myCharz().taskMaint == null || Char.myCharz().taskMaint.taskId <= 10)
                 {
                     GameCanvas.startOKDlg(mResources.finishBomong);
                 }
@@ -9396,15 +9312,7 @@ public partial class Panel : IActionListener, IChatable
                     MoneyCharge.gI().switchToMe();
                 }
                 break;
-            case 5:
-                setTypeAuto();
-                break;
         }
-    }
-
-    private void updateKeyOption()
-    {
-        updateKeyScrollView();
     }
 
     public void setTypeSpeacialSkill()
@@ -9860,13 +9768,6 @@ public partial class Panel : IActionListener, IChatable
             mResources.option,
             mResources.change_account
         };
-        strCauhinh = new string[4]
-        {
-            (!GameCanvas.isPlaySound) ? mResources.turnOnSound : mResources.turnOffSound,
-            mResources.increase_vga,
-            mResources.analog,
-            (mGraphics.zoomLevel <= 1) ? mResources.x2Screen : mResources.x1Screen
-        };
         strAccount = new string[5]
         {
             mResources.inventory_Pass,
@@ -9972,33 +9873,6 @@ public partial class Panel : IActionListener, IChatable
         };
     }
 
-    private void paintToolInfoMod(mGraphics g)
-    {
-        mFont.tahoma_7b_white.drawString(g, "Phiên bản mod " + MainMod.VersionMod, 60, 20, mFont.LEFT, mFont.tahoma_7b_dark);
-        mFont.tahoma_7_white.drawString(g, "cuong dep zai", 60, 30, mFont.LEFT, mFont.number_gray);
-    }
-
-    private void setTabMod()
-    {
-        currentListLength = MenuGiaoDien.menuMod.Length;
-        ITEM_HEIGHT = 24;
-        selected = (GameCanvas.isTouch ? (-1) : 0);
-        cmyLim = currentListLength * ITEM_HEIGHT - hScroll;
-        if (cmyLim < 0)
-        {
-            cmyLim = 0;
-        }
-        cmy = (cmtoY = cmyLast[currentTabIndex]);
-        if (cmy < 0)
-        {
-            cmy = (cmtoY = 0);
-        }
-        if (cmy > cmyLim)
-        {
-            cmy = (cmtoY = cmyLim);
-        }
-    }
-
     private void doFireBoxInvenTab()
     {
         if (selected < 0)
@@ -10029,6 +9903,12 @@ public partial class Panel : IActionListener, IChatable
         }
         if (currItem != null)
         {
+            if (BoxChestGridActive || BoxBagGridActive)
+            {
+                Panel detailOwner = GameCanvas.panel2 != null ? GameCanvas.panel2 : GameCanvas.panel;
+                detailOwner.OpenBoxDetailTab(currItem, myVector);
+                return;
+            }
             myVector.addElement(new Command(mResources.MOVEOUT, this, 2003, currItem));
             GameCanvas.menu.startAt(myVector, X, (selected + 1) * ITEM_HEIGHT - cmy + yScroll);
             addItemDetail(currItem);

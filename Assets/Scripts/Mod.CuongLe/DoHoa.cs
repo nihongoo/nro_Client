@@ -8,8 +8,6 @@ namespace Mod.CuongLe
 
     	public static bool HienThiLogo;
 
-    	public static bool HienThiBackground;
-
     	public static bool MapLuoi;
 
     	public static mFont DrawFont;
@@ -44,8 +42,7 @@ namespace Mod.CuongLe
     			Rms.saveRMSInt("saveLogo", HienThiLogo ? 1 : 0);
     			break;
     		case 2:
-    			HienThiBackground = !HienThiBackground;
-    			Rms.saveRMSInt("saveBackground", HienThiBackground ? 1 : 0);
+                GraphicsSettings.ToggleSecondaryBackground();
     			break;
     		case 5:
     			MapLuoi = !MapLuoi;
@@ -62,7 +59,7 @@ namespace Mod.CuongLe
     	{
     		MyVector myVector = new MyVector();
     		myVector.addElement(new Command("Logo game: " + (HienThiLogo ? "ON" : "OFF"), getInstance(), 1, null));
-    		myVector.addElement(new Command("Background: " + (HienThiBackground ? "ON" : "OFF"), getInstance(), 2, null));
+            myVector.addElement(new Command("Background: " + (GraphicsSettings.SecondaryBackground ? "ON" : "OFF"), getInstance(), 2, null));
     		myVector.addElement(new Command("Địa hình dạng lưới: " + (MapLuoi ? "ON" : "OFF"), getInstance(), 5, null));
             myVector.addElement(new Command("Nền map V2: " + (GameCanvas.mapRendererV2 ? "ON" : "OFF"), getInstance(), 6, null));
     		GameCanvas.menu.startAt(myVector, 3);
@@ -71,7 +68,6 @@ namespace Mod.CuongLe
     	public static void loadData()
     	{
     		HienThiLogo = Rms.loadRMSInt("saveLogo") == 1;
-    		HienThiBackground = Rms.loadRMSInt("saveBackground") != 0;
     		MapLuoi = Rms.loadRMSInt("mapLuoi") == 1;
             GameCanvas.mapRendererV2 = Rms.loadRMSInt("mapRendererV2") != 0;
             DrawFont = mFont.tahoma_7;
@@ -79,7 +75,6 @@ namespace Mod.CuongLe
 
     	static DoHoa()
     	{
-    		HienThiBackground = true;
     		DrawFont = mFont.tahoma_7;
     	}
 

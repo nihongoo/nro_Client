@@ -47,8 +47,8 @@ namespace Hud
             int right = (compact ? 1 : 6) + (SlotSize - width + 1) / 2;
             int top = (compact ? 5 : 2) + (SlotSize - height + 1) / 2 + mGraphics.addYWhenOpenKeyBoard;
             // Keep the native button size and existing slot spacing, tightening only on tiny viewports.
-            int stride = Mathf.Clamp((GameCanvas.w - right - width) / SwitchSlot, width, SlotSize + ButtonGap);
-            return HudLayout.Anchor(HorizontalAnchor.Right, VerticalAnchor.Top,
+            int stride = Mathf.Clamp(((int)HudLayout.ControlBounds.width - right - width) / SwitchSlot, width, SlotSize + ButtonGap);
+            return HudLayout.AnchorControl(HorizontalAnchor.Right, VerticalAnchor.Top,
                 new Vector2(width, height), new Vector2(right + slot * stride, top));
         }
 

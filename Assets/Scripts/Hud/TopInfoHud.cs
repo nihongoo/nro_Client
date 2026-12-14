@@ -43,7 +43,7 @@ namespace Hud
             int gap = Mathf.Max(1, DesignUnit(6)), rowGap = Mathf.Max(1, DesignUnit(1));
             int rowHeight = Mathf.Max(Mathf.CeilToInt(HudLayout.PixelsToLogical(11)), mFont.tahoma_7_white.getHeight());
             int diameter = rowHeight * 3 + rowGap * 2;
-            avatar = HudLayout.Anchor(HorizontalAnchor.Left, VerticalAnchor.Top, new Vector2(diameter, diameter),
+            avatar = HudLayout.AnchorControl(HorizontalAnchor.Left, VerticalAnchor.Top, new Vector2(diameter, diameter),
                 new Vector2(DesignUnit(HudLayout.IsMobileLayout ? 6 : 12), DesignUnit(6)));
             float left = avatar.xMax + gap;
             // Reserve the complete right-hand row through its leftmost registered button.
