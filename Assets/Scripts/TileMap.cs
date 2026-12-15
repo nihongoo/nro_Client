@@ -123,7 +123,6 @@ public class TileMap
 
     public static sbyte planetID;
 
-    public static sbyte lastPlanetId;
 
     public static long timeTranMini;
 
@@ -1070,7 +1069,6 @@ public class TileMap
         versionMap = 1;
         lastBgID = -1;
         lastType = -1;
-        lastPlanetId = -1;
         vGo = new MyVector();
         vItemBg = new MyVector();
         vCurrItem = new MyVector();

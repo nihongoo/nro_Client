@@ -76,7 +76,7 @@ public partial class Panel : IActionListener, IChatable
 
     public static Image imgX;
 
-    public static Image imgMap;
+    private Texture2D planetMapImage;
 
     public TabClanIcon tabIcon;
 
@@ -125,15 +125,12 @@ public partial class Panel : IActionListener, IChatable
 
     private static Image imgDown;
 
-    private int pa1;
+    private int mapStartScrollX;
 
-    private int pa2;
+    private int mapStartScrollY;
 
-    private bool trans;
-
-    private int pX;
-
-    private int pY;
+    private int selectedMapId = -1;
+    private bool mapActionPressed;
 
     private Command left = new Command(mResources.SELECT, 0);
 
@@ -236,30 +233,6 @@ public partial class Panel : IActionListener, IChatable
     public int currentListLength;
 
     private int[] lastSelect;
-
-    public static int[] mapIdTraidat;
-
-    public static int[] mapXTraidat;
-
-    public static int[] mapYTraidat;
-
-    public static int[] mapIdNamek;
-
-    public static int[] mapXNamek;
-
-    public static int[] mapYNamek;
-
-    public static int[] mapIdSaya;
-
-    public static int[] mapXSaya;
-
-    public static int[] mapYSaya;
-
-    public static int[][] mapId;
-
-    public static int[][] mapX;
-
-    public static int[][] mapY;
 
     public Item currItem;
 
@@ -530,13 +503,258 @@ public partial class Panel : IActionListener, IChatable
 
     private int yPaint;
 
-    private int xMap;
+    // Vertices follow the 500 x 640 Kaio artwork. The same contour drives drawing and touch.
+    private sealed class MapOutline
+    {
+        private readonly Vector2[] vertices;
+        private readonly Rect bounds;
+        private Texture2D stroke;
 
-    private int yMap;
+        public MapOutline(params int[] coordinates)
+        {
+            vertices = new Vector2[coordinates.Length / 2];
+            Vector2 min = Vector2.positiveInfinity, max = Vector2.negativeInfinity;
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                Vector2 v = new Vector2(coordinates[i * 2], coordinates[i * 2 + 1]);
+                vertices[i] = v;
+                min = Vector2.Min(min, v);
+                max = Vector2.Max(max, v);
+            }
+            bounds = Rect.MinMaxRect(min.x - 4, min.y - 4, max.x + 4, max.y + 4);
+        }
 
-    private int xMapTask;
+        public bool Contains(Vector2 p)
+        {
+            if (!bounds.Contains(p)) return false;
+            bool inside = false;
+            Vector2 a = vertices[vertices.Length - 1];
+            foreach (Vector2 b in vertices)
+            {
+                if ((a.y > p.y) != (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y))
+                    inside = !inside;
+                a = b;
+            }
+            return inside;
+        }
 
-    private int yMapTask;
+        private Texture2D BuildStroke()
+        {
+            int w = (int)bounds.width, h = (int)bounds.height;
+            var pixels = new Color32[w * h];
+            Vector2 a = vertices[vertices.Length - 1] - bounds.position;
+            foreach (Vector2 vertex in vertices)
+            {
+                Vector2 b = vertex - bounds.position;
+                // Stamp round strokes at half-pixel intervals, once per contour.
+                int steps = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(a, b) * 2));
+                for (int i = 0; i < steps; i++)
+                {
+                    Vector2 p = Vector2.Lerp(a, b, (float)i / steps);
+                    for (int y = (int)p.y - 3; y <= (int)p.y + 3; y++)
+                    for (int x = (int)p.x - 3; x <= (int)p.x + 3; x++)
+                    {
+                        int index = (h - 1 - y) * w + x;
+                        float distance = Vector2.Distance(p, new Vector2(x + 0.5f, y + 0.5f));
+                        byte alpha = (byte)Mathf.RoundToInt(255f * Mathf.Clamp01(1.3f - distance));
+                        if (alpha > pixels[index].a) pixels[index] = new Color32(255, 236, 147, alpha);
+                    }
+                }
+                a = b;
+            }
+            var texture = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            return texture;
+        }
+
+        public void Draw(Rect artwork)
+        {
+            if (stroke == null) stroke = BuildStroke();
+            float scale = artwork.width / 500f;
+            GUI.DrawTexture(new Rect(artwork.position + bounds.position * scale, bounds.size * scale),
+                stroke);
+        }
+    }
+
+    private static readonly Dictionary<int, MapOutline> kaioOutlines = new Dictionary<int, MapOutline>
+    {
+        { 45, new MapOutline(
+            330,163, 312,158, 290,147, 272,132, 266,124, 266,118, 281,111, 281,85, 277,81, 279,77,
+            285,77, 288,81, 284,85, 284,111, 289,109, 290,96, 295,86, 324,86, 326,73, 336,58,
+            346,73, 348,86, 377,86, 382,96, 383,109, 388,111, 388,85, 384,81, 387,77, 392,77,
+            395,81, 391,85, 391,111, 406,119, 401,130, 375,151, 341,163) },
+        { 46, new MapOutline(
+            333,363, 312,358, 286,346, 272,336, 253,314, 256,304, 253,303, 253,298, 267,292, 278,290,
+            277,282, 260,278, 253,273, 259,261, 272,248, 286,238, 304,229, 330,221, 342,221, 368,229,
+            386,238, 400,248, 413,261, 419,273, 412,278, 395,282, 395,290, 412,294, 420,300, 416,306,
+            419,311, 418,316, 400,336, 386,346, 368,355, 339,363) },
+        { 48, new MapOutline(
+            95,181, 86,179, 77,174, 69,168, 62,160, 56,150, 52,139, 52,125, 54,114, 61,99,
+            68,91, 76,85, 93,78, 106,78, 114,68, 121,65, 131,67, 137,73, 138,78, 138,86,
+            152,100, 159,114, 160,127, 159,142, 152,159, 143,169, 129,178, 117,181) },
+        { 50, new MapOutline(
+            116,598, 110,595, 80,592, 77,589, 69,588, 65,585, 65,580, 68,568, 67,556, 94,509,
+            94,495, 101,474, 99,459, 102,451, 102,433, 99,418, 96,414, 98,407, 97,398, 113,389,
+            129,388, 124,386, 124,383, 132,382, 132,359, 135,355, 138,355, 139,382, 147,383, 147,385,
+            142,387, 172,391, 175,398, 175,411, 172,418, 175,427, 175,489, 173,497, 179,506, 178,508,
+            185,515, 194,537, 204,546, 209,578, 207,585, 197,593, 177,596, 127,598) }
+    };
+
+    private sealed class WorldMapPlanet
+    {
+        public readonly int PlanetId;
+        public readonly string Name;
+        public readonly string ImagePath;
+        // Center and diameter in the 1000 x 1600 universe artwork.
+        public readonly Vector3Int UniverseNode;
+        public bool UsesList => ImagePath == null;
+        public readonly bool NeedsPointGlows;
+        public readonly Dictionary<int, MapOutline> Outlines;
+        public readonly Vector3Int[] Points; // map ID, artwork X, artwork Y
+        private Texture2D artwork;
+        private int artworkZoom;
+
+        public Texture2D LoadArtwork()
+        {
+            int zoom = mGraphics.zoomLevel;
+            if (artwork != null && artworkZoom == zoom) return artwork;
+
+            // Server resources use x2map0, x3map0, etc. Keep hit coordinates in x1 units.
+            Texture2D texture = GameCanvas.loadImageRMS(ImagePath)?.texture;
+            if (texture == null || texture.width < WorldMapWidth * zoom)
+                return LoadBundledMapArtwork(ImagePath);
+
+            artwork = texture;
+            artworkZoom = zoom;
+            return artwork;
+        }
+
+        public WorldMapPlanet(int planetId, string name, string imagePath, Vector3Int node, Vector3Int[] points,
+            bool needsPointGlows = false, Dictionary<int, MapOutline> outlines = null)
+        {
+            Outlines = outlines;
+            NeedsPointGlows = needsPointGlows;
+            PlanetId = planetId;
+            Name = name;
+            ImagePath = imagePath;
+            UniverseNode = node;
+            Points = points;
+        }
+
+        public WorldMapPlanet(string name, Vector3Int node, params int[] mapIds)
+            : this(-1, name, null, node, new Vector3Int[mapIds.Length])
+        {
+            for (int i = 0; i < mapIds.Length; i++)
+                Points[i] = new Vector3Int(mapIds[i], 0, 0);
+        }
+    }
+
+    private const string UniverseMapImagePath = "/img/map_universe.png";
+
+    private static readonly WorldMapPlanet[] worldMapPlanets =
+    {
+        new WorldMapPlanet(0, "Trái đất", "/img/map0.png", new Vector3Int(250, 240, 280), new[]
+        {
+            new Vector3Int(21, 39, 28), new Vector3Int(0, 42, 60), new Vector3Int(1, 105, 48),
+            new Vector3Int(2, 93, 96), new Vector3Int(24, 61, 88), new Vector3Int(3, 93, 131),
+            new Vector3Int(4, 142, 136), new Vector3Int(5, 165, 95), new Vector3Int(6, 210, 32),
+            new Vector3Int(27, 100, 200), new Vector3Int(28, 165, 189), new Vector3Int(29, 220, 167),
+            new Vector3Int(30, 233, 120), new Vector3Int(42, 10, 110), new Vector3Int(47, 125, 26),
+            new Vector3Int(46, 125, 8)
+        }),
+        new WorldMapPlanet(1, "Namek", "/img/map1.png", new Vector3Int(740, 368, 240), new[]
+        {
+            new Vector3Int(22, 55, 136), new Vector3Int(7, 30, 84), new Vector3Int(8, 93, 69),
+            new Vector3Int(9, 80, 34), new Vector3Int(25, 24, 25), new Vector3Int(11, 149, 42),
+            new Vector3Int(12, 219, 32), new Vector3Int(13, 220, 110), new Vector3Int(10, 233, 192),
+            new Vector3Int(31, 170, 70), new Vector3Int(32, 148, 106), new Vector3Int(33, 195, 156),
+            new Vector3Int(34, 148, 210), new Vector3Int(43, 10, 57)
+        }),
+        new WorldMapPlanet(2, "Xayda", "/img/map2.png", new Vector3Int(460, 608, 260), new[]
+        {
+            new Vector3Int(23, 90, 10), new Vector3Int(14, 95, 43), new Vector3Int(15, 144, 20),
+            new Vector3Int(16, 234, 36), new Vector3Int(26, 231, 69), new Vector3Int(17, 122, 87),
+            new Vector3Int(18, 176, 112), new Vector3Int(20, 158, 167), new Vector3Int(19, 205, 160),
+            new Vector3Int(35, 54, 151), new Vector3Int(36, 105, 173), new Vector3Int(37, 159, 207),
+            new Vector3Int(38, 231, 194), new Vector3Int(44, 27, 29)
+        }),
+        new WorldMapPlanet(-1, "Kaio", "/img/map_kaio.png", new Vector3Int(140, 688, 150), new[]
+        {
+            new Vector3Int(48, 53, 62),
+            new Vector3Int(45, 168, 55),
+            new Vector3Int(46, 168, 148),
+            new Vector3Int(50, 68, 245)
+        }, outlines: kaioOutlines),
+        new WorldMapPlanet(-1, "Cold", "/img/map_cold.png", new Vector3Int(840, 736, 220), new[]
+        {
+            new Vector3Int(107, 48, 46),
+            new Vector3Int(110, 204, 84),
+            new Vector3Int(106, 41, 135),
+            new Vector3Int(108, 137, 153),
+            new Vector3Int(109, 187, 273),
+            new Vector3Int(105, 67, 278)
+        }, needsPointGlows: true),
+        new WorldMapPlanet(-1, "Fide", "/img/map_fide.png", new Vector3Int(600, 976, 170), new[]
+        {
+            new Vector3Int(68, 48, 32), new Vector3Int(69, 47, 82), new Vector3Int(70, 135, 73),
+            new Vector3Int(71, 198, 68), new Vector3Int(72, 200, 108), new Vector3Int(64, 192, 148),
+            new Vector3Int(65, 190, 184), new Vector3Int(63, 134, 175), new Vector3Int(66, 76, 187),
+            new Vector3Int(67, 41, 214), new Vector3Int(73, 63, 253), new Vector3Int(74, 46, 298),
+            new Vector3Int(75, 115, 300), new Vector3Int(76, 163, 275), new Vector3Int(77, 198, 304),
+            new Vector3Int(81, 218, 346), new Vector3Int(82, 173, 358), new Vector3Int(83, 143, 391),
+            new Vector3Int(79, 79, 378), new Vector3Int(80, 47, 403)
+        }, needsPointGlows: true),
+        new WorldMapPlanet(-1, "Yardart", "/img/map_yardart.png", new Vector3Int(190, 1120, 210), new[]
+        {
+            new Vector3Int(131, 39, 157),
+            new Vector3Int(132, 118, 78),
+            new Vector3Int(133, 201, 45)
+        }, needsPointGlows: true),
+        new WorldMapPlanet(-1, "Tương lai", "/img/map_tuong_lai.png", Vector3Int.zero, new[]
+        {
+            new Vector3Int(102, 36, 36), new Vector3Int(92, 132, 50), new Vector3Int(93, 206, 72),
+            new Vector3Int(94, 188, 122), new Vector3Int(96, 122, 135), new Vector3Int(97, 42, 164),
+            new Vector3Int(98, 110, 218), new Vector3Int(99, 194, 240), new Vector3Int(100, 196, 286),
+            new Vector3Int(103, 48, 288)
+        }, needsPointGlows: true),
+        new WorldMapPlanet("Bill", new Vector3Int(820, 1296, 180), 154),
+        new WorldMapPlanet("Ngục tù", new Vector3Int(430, 1376, 200), 155, 166)
+    };
+
+    private static readonly int FuturePlanetIndex = Array.FindIndex(worldMapPlanets, p => p.ImagePath == "/img/map_tuong_lai.png");
+    private static Texture2D futureShip;
+    private bool openedFromEarth;
+    private static Texture2D imgUniverseMap;
+    private bool ShowingDestinations => !inUniverseMap && worldMapPlanets[viewPlanetIndex].UsesList;
+    private int DestinationRowHeight => Mathf.Max(28, Mathf.CeilToInt(44f / mGraphics.zoomLevel));
+
+    private int viewPlanetIndex;
+
+    private int previousPlanetIndex;
+    private Vector2Int previousPlanetScroll;
+
+    private bool inUniverseMap;
+
+    private bool mapBackPressed;
+
+    private bool mapPointerDownInScroll;
+
+    private bool mapDragged;
+
+    private int mapDownX;
+
+    private int mapDownY;
+
+    private const int MapDragThreshold = 10;
+
+    private const int MapTouchRadius = 22;
+
+    private int MapBarHeight => Mathf.Max(30, Mathf.CeilToInt(44f / mGraphics.zoomLevel));
+    private int MapViewHeight => inUniverseMap ? hScroll : Mathf.Max(1, hScroll - MapBarHeight);
+    private Rect MapActionBounds => new Rect(xScroll + wScroll - 58, yScroll + MapViewHeight, 58, MapBarHeight);
+    private bool CanTravel => selectedMapId >= 0 && selectedMapId != TileMap.mapID
+        && (!AutoMap.isXmaping || selectedMapId != AutoMap.IdMapEnd);
 
     private int xMove;
 
@@ -686,7 +904,6 @@ public partial class Panel : IActionListener, IChatable
 
     public static void loadBg()
     {
-        imgMap = GameCanvas.loadImage("/img/map" + TileMap.planetID + ".png");
         imgBantay = GameCanvas.loadImage("/mainImage/myTexture2dbantay.png");
         imgX = GameCanvas.loadImage("/mainImage/myTexture2dbtX.png");
         imgXu = GameCanvas.loadImage("/mainImage/myTexture2dimgMoney.png");
@@ -704,8 +921,6 @@ public partial class Panel : IActionListener, IChatable
 
     public void init()
     {
-        pX = GameCanvas.pxLast + cmxMap;
-        pY = GameCanvas.pyLast + cmyMap;
         lastTabIndex = new int[tabName.Length];
         for (int i = 0; i < lastTabIndex.Length; i++)
         {
@@ -713,60 +928,252 @@ public partial class Panel : IActionListener, IChatable
         }
     }
 
-    public int getXMap()
+    private WorldMapPlanet GetWorldMapPlanet(int index)
     {
-        for (int i = 0; i < mapId[TileMap.planetID].Length; i++)
+        return worldMapPlanets[Mathf.Clamp(index, 0, worldMapPlanets.Length - 1)];
+    }
+
+    private static int FindMappedPlanet()
+    {
+        for (int i = 0; i < worldMapPlanets.Length; i++)
         {
-            if (TileMap.mapID == mapId[TileMap.planetID][i])
+            Vector3Int[] points = worldMapPlanets[i].Points;
+            for (int j = 0; j < points.Length; j++)
             {
-                return mapX[TileMap.planetID][i];
+                if (points[j].x == TileMap.mapID)
+                {
+                    return i;
+                }
             }
         }
         return -1;
     }
 
-    public int getYMap()
+    private static int FindPlanetIndexForCurrentMap()
     {
-        for (int i = 0; i < mapId[TileMap.planetID].Length; i++)
+        int index = FindMappedPlanet();
+        if (index >= 0) return index;
+        for (int i = 0; i < worldMapPlanets.Length; i++)
         {
-            if (TileMap.mapID == mapId[TileMap.planetID][i])
+            if (worldMapPlanets[i].PlanetId >= 0 && worldMapPlanets[i].PlanetId == TileMap.planetID)
             {
-                return mapY[TileMap.planetID][i];
+                return i;
             }
         }
-        return -1;
+        return 0;
     }
 
-    public int getXMapTask()
+    // Destination coordinates use a 250-unit reference width. Every planet artwork covers the map viewport.
+    private const int WorldMapWidth = 250;
+    private float PlanetWidth => planetMapImage == null ? Mathf.Max(1, wScroll)
+        : Mathf.Max(Mathf.Max(1, wScroll), MapViewHeight * (float)planetMapImage.width / planetMapImage.height);
+    private float PlanetHeight => planetMapImage == null ? Mathf.Max(1, MapViewHeight)
+        : PlanetWidth * planetMapImage.height / planetMapImage.width;
+    private int MapContentWidth => inUniverseMap || ShowingDestinations
+        ? Mathf.Max(1, wScroll) : Mathf.CeilToInt(PlanetWidth);
+
+    private int MapPixel(int coordinate) => Mathf.RoundToInt(coordinate * PlanetWidth / WorldMapWidth);
+
+    // Center in Earth artwork coordinates, before scrolling.
+    private Vector2Int FutureShipCenter => new Vector2Int(MapPixel(52), MapPixel(150));
+    private int FutureShipHeight => Mathf.Clamp(MapPixel(32), 24, 42);
+
+    private bool HitsFutureShip(WorldMapPlanet planet, int x, int y)
     {
-        if (Char.myCharz().taskMaint == null)
-        {
-            return -1;
-        }
-        for (int i = 0; i < mapId[TileMap.planetID].Length; i++)
-        {
-            if (GameScr.mapTasks[Char.myCharz().taskMaint.index] == mapId[TileMap.planetID][i])
-            {
-                return mapX[TileMap.planetID][i];
-            }
-        }
-        return -1;
+        if (planet.PlanetId != 0 || FuturePlanetIndex < 0) return false;
+        Vector2Int center = FutureShipCenter;
+        int dy = y - yScroll - center.y;
+        return Mathf.Abs(x - xScroll - center.x) <= 22
+            && dy >= -FutureShipHeight / 2 - 3 && dy <= FutureShipHeight / 2 + 14;
     }
 
-    public int getYMapTask()
+    private Rect UniversePlanetBounds(WorldMapPlanet planet)
     {
-        if (Char.myCharz().taskMaint == null)
+        float scale = MapContentWidth / 1000f;
+        Vector3Int node = planet.UniverseNode;
+        float radius = node.z * scale / 2;
+        return new Rect(xScroll + node.x * scale - radius, yScroll + node.y * scale - radius,
+            radius * 2, radius * 2);
+    }
+
+    private int GetMapImageHeight()
+    {
+        if (ShowingDestinations) return worldMapPlanets[viewPlanetIndex].Points.Length * DestinationRowHeight;
+        if (!inUniverseMap) return Mathf.CeilToInt(PlanetHeight);
+        Texture2D image = imgUniverseMap;
+        return image != null ? Mathf.CeilToInt(image.height * (float)MapContentWidth / image.width) : 220;
+    }
+
+    private const int MapInfoHeight = 50;
+    private Rect MapHeaderBounds => new Rect(xScroll, MapInfoHeight, wScroll, yScroll - MapInfoHeight);
+    private Rect UniverseBackButtonBounds
+    {
+        get
         {
-            return -1;
+            Rect header = MapHeaderBounds;
+            return new Rect(header.x, header.center.y - 10, Mathf.Min(54, header.width * 0.4f), 20);
         }
-        for (int i = 0; i < mapId[TileMap.planetID].Length; i++)
+    }
+
+    private static Texture2D LoadBundledMapArtwork(string path) => Resources.Load<Texture2D>(Main.res + "/x1" + GameCanvas.cutPng(path));
+
+    private static bool IsSpaceshipStationMap(int mapId)
+    {
+        if (TileMap.mapNames != null && mapId >= 0 && mapId < TileMap.mapNames.Length)
         {
-            if (GameScr.mapTasks[Char.myCharz().taskMaint.index] == mapId[TileMap.planetID][i])
+            string name = TileMap.mapNames[mapId];
+            if (!string.IsNullOrEmpty(name) && name.IndexOf("Trạm tàu vũ trụ", StringComparison.OrdinalIgnoreCase) >= 0)
             {
-                return mapY[TileMap.planetID][i];
+                return true;
             }
         }
-        return -1;
+        // The stock IDs also identify the station when the server uses a translated name.
+        return mapId == 24 || mapId == 25 || mapId == 26;
+    }
+
+    private int FindNearestUniversePlanet(int canvasX, int canvasY)
+    {
+        int bestIndex = -1;
+        int bestDistSq = int.MaxValue;
+        for (int i = 0; i < worldMapPlanets.Length; i++)
+        {
+            if (worldMapPlanets[i].UniverseNode.z <= 0) continue;
+            Rect bounds = UniversePlanetBounds(worldMapPlanets[i]);
+            var point = new Vector2(canvasX, canvasY);
+            int labelWidth = Mathf.Max(46, mFont.tahoma_7b_white.getWidth(worldMapPlanets[i].Name) + 6);
+            Rect label = new Rect(bounds.center.x - labelWidth / 2f, bounds.yMax, labelWidth, 18);
+            float size = Mathf.Max(bounds.width, 44);
+            Rect hit = new Rect(bounds.center.x - size / 2, bounds.center.y - size / 2, size, size);
+            int distSq = (int)((bounds.center - point).sqrMagnitude);
+            if ((hit.Contains(point) || label.Contains(point)) && distSq < bestDistSq)
+            {
+                bestDistSq = distSq;
+                bestIndex = i;
+            }
+        }
+        return bestIndex;
+    }
+
+    private int FindNearestMapPoint(WorldMapPlanet planet, int canvasX, int canvasY, int radius)
+    {
+        if (planet.UsesList)
+        {
+            int row = (canvasY - yScroll) / DestinationRowHeight;
+            return canvasY >= yScroll && row < planet.Points.Length ? row : -1;
+        }
+        int bestIndex = -1;
+        int bestDistSq = int.MaxValue;
+        Vector3Int[] points = planet.Points;
+        for (int i = 0; i < points.Length; i++)
+        {
+            if (AutoMap.IsOtherRaceHomeMap(points[i].x))
+            {
+                continue;
+            }
+            int dx = MapPixel(points[i].y) + xScroll - canvasX;
+            int dy = MapPixel(points[i].z) + yScroll - canvasY;
+            if (planet.Outlines != null && planet.Outlines.TryGetValue(points[i].x, out MapOutline outline)
+                && outline.Contains(new Vector2(canvasX - xScroll, canvasY - yScroll) * (500f / PlanetWidth)))
+                return i;
+            int distSq = dx * dx + dy * dy;
+            if (Res.abs(dx) <= radius && Res.abs(dy) <= radius && distSq < bestDistSq)
+            {
+                bestDistSq = distSq;
+                bestIndex = i;
+            }
+        }
+        return bestIndex;
+    }
+
+    private void OpenUniverseMap()
+    {
+        previousPlanetIndex = viewPlanetIndex;
+        previousPlanetScroll = new Vector2Int(cmxMap, cmyMap);
+        inUniverseMap = true;
+        if (imgUniverseMap == null) imgUniverseMap = LoadBundledMapArtwork(UniverseMapImagePath);
+        if (BackgroudEffect.imgSao == null)
+            BackgroudEffect.imgSao = GameCanvas.loadImageRMS("/bg/sao.png");
+        cmxMapLim = cmxMap = 0;
+        cmyMapLim = Mathf.Max(0, GetMapImageHeight() - hScroll);
+        WorldMapPlanet focusPlanet = worldMapPlanets[viewPlanetIndex].UniverseNode.z > 0
+            ? worldMapPlanets[viewPlanetIndex] : worldMapPlanets[0];
+        Vector2 center = UniversePlanetBounds(focusPlanet).center;
+        xMove = Mathf.RoundToInt(center.x);
+        yMove = Mathf.RoundToInt(center.y);
+        cmyMap = Mathf.Clamp(yMove - yScroll - hScroll / 2, 0, cmyMapLim);
+        ResetMapSelection();
+    }
+
+    private void LoadMapPlanet(int planetIndex)
+    {
+        openedFromEarth = false;
+        inUniverseMap = false;
+        viewPlanetIndex = Mathf.Clamp(planetIndex, 0, worldMapPlanets.Length - 1);
+        WorldMapPlanet planet = worldMapPlanets[viewPlanetIndex];
+        planetMapImage = planet.UsesList ? null : planet.LoadArtwork();
+        int mapW = MapContentWidth;
+        int mapH = GetMapImageHeight();
+        cmxMapLim = Mathf.Max(0, mapW - wScroll);
+        cmyMapLim = Mathf.Max(0, mapH - MapViewHeight);
+        int currentIdx = -1;
+        for (int i = 0; i < planet.Points.Length; i++)
+        {
+            if (TileMap.mapID == planet.Points[i].x)
+            {
+                currentIdx = i;
+                break;
+            }
+        }
+        if (planet.UsesList)
+        {
+            cmxMap = 0;
+            xMove = xScroll + wScroll / 2;
+            yMove = yScroll + Mathf.Max(currentIdx, 0) * DestinationRowHeight + DestinationRowHeight / 2;
+            cmyMap = Mathf.Clamp(yMove - yScroll - MapViewHeight / 2, 0, cmyMapLim);
+        }
+        else if (currentIdx >= 0)
+        {
+            xMove = xScroll + MapPixel(planet.Points[currentIdx].y);
+            yMove = yScroll + MapPixel(planet.Points[currentIdx].z);
+            cmxMap = Mathf.Clamp(xMove - xScroll - wScroll / 2, 0, cmxMapLim);
+            cmyMap = Mathf.Clamp(yMove - yScroll - MapViewHeight / 2, 0, cmyMapLim);
+        }
+        else
+        {
+            cmxMap = cmxMapLim / 2;
+            cmyMap = cmyMapLim / 2;
+            xMove = xScroll + mapW / 2;
+            yMove = yScroll + mapH / 2;
+        }
+        ResetMapSelection();
+    }
+
+    private void ResetMapSelection()
+    {
+        selectedMapId = -1;
+        mapActionPressed = false;
+        pointerIsDowning = false;
+        mapPointerDownInScroll = false;
+        mapDragged = false;
+        mapBackPressed = false;
+    }
+
+    private void NavigateMapBack()
+    {
+        if (!inUniverseMap && !openedFromEarth)
+        {
+            OpenUniverseMap();
+            return;
+        }
+        bool returningToShip = openedFromEarth;
+        LoadMapPlanet(previousPlanetIndex);
+        cmxMap = Mathf.Clamp(previousPlanetScroll.x, 0, cmxMapLim);
+        cmyMap = Mathf.Clamp(previousPlanetScroll.y, 0, cmyMapLim);
+        if (returningToShip && !GameCanvas.isTouch)
+        {
+            xMove = xScroll + FutureShipCenter.x;
+            yMove = yScroll + FutureShipCenter.y;
+        }
     }
 
     private void setType(int position)
@@ -864,7 +1271,7 @@ public partial class Panel : IActionListener, IChatable
 
     public void setTypeMap()
     {
-        if (!GameScr.gI().isMapFize() && isPaintMap)
+        if (ShowQuestMapButton)
         {
             if (Hint.isOnTask(2, 0))
             {
@@ -1885,15 +2292,16 @@ public partial class Panel : IActionListener, IChatable
             }
             if (GameCanvas.keyPressed[13])
             {
-                if (type != 4)
+                if (type == 4)
                 {
-                    hide();
+                    GameCanvas.keyPressed[13] = false;
+                    NavigateMapBack();
                     return;
                 }
-                setTypeMain();
-                cmx = (cmtoX = 0);
+                hide();
+                return;
             }
-            if (GameCanvas.keyPressed[12] || GameCanvas.keyPressed[(!Main.isPC) ? 5 : 25])
+            if (type != 4 && (GameCanvas.keyPressed[12] || GameCanvas.keyPressed[(!Main.isPC) ? 5 : 25]))
             {
                 if (left.idAction > 0)
                 {
@@ -1909,7 +2317,7 @@ public partial class Panel : IActionListener, IChatable
                 hide();
                 return;
             }
-            if (!isClanOption)
+            if (!isClanOption && type != 4)
             {
                 updateKeyInTabBar();
             }
@@ -2375,12 +2783,114 @@ public partial class Panel : IActionListener, IChatable
         paintScrollArrow(g);
     }
 
+    private bool ActivateWorldMapPoint(WorldMapPlanet planet, int x, int y)
+    {
+        if (inUniverseMap)
+        {
+            int index = FindNearestUniversePlanet(x, y);
+            if (index < 0) return false;
+            SoundMn.gI().buttonClick();
+            LoadMapPlanet(index);
+            return true;
+        }
+
+        if (HitsFutureShip(planet, x, y))
+        {
+            SoundMn.gI().buttonClick();
+            previousPlanetIndex = viewPlanetIndex;
+            previousPlanetScroll = new Vector2Int(cmxMap, cmyMap);
+            LoadMapPlanet(FuturePlanetIndex);
+            openedFromEarth = true;
+            return true;
+        }
+        int hit = FindNearestMapPoint(planet, x, y, MapTouchRadius);
+        if (hit < 0) return false;
+        Vector3Int point = planet.Points[hit];
+        SoundMn.gI().buttonClick();
+        selectedMapId = point.x;
+        return true;
+    }
+
+    private void PerformMapAction()
+    {
+        SoundMn.gI().buttonClick();
+        if (CanTravel)
+        {
+            AutoMap.StartWorldMapTo(selectedMapId);
+            timeShow = 0;
+            hide();
+        }
+        else if (AutoMap.isXmaping)
+        {
+            AutoMap.FinishXmap();
+            AutoTrain.isGoBack = false;
+            Char.myCharz().currentMovePoint = null;
+            selectedMapId = -1;
+        }
+    }
+
     private void updateKeyMap()
     {
+        WorldMapPlanet planet = GetWorldMapPlanet(viewPlanetIndex);
+        if (planet == null)
+        {
+            return;
+        }
+        int mapW = MapContentWidth;
+        int mapH = GetMapImageHeight();
+        cmxMapLim = Mathf.Max(0, mapW - wScroll);
+        cmyMapLim = Mathf.Max(0, mapH - MapViewHeight);
+        Vector2 pointer = new Vector2(GameCanvas.px, GameCanvas.py);
+        Rect view = new Rect(xScroll, yScroll, wScroll, MapViewHeight);
+        // JustDown stays set during a hold. Capture the origin only once per gesture.
+        if (!pointerIsDowning && GameCanvas.isPointerJustDown && (GameCanvas.isPointerDown || GameCanvas.isPointerJustRelease))
+        {
+            mapDownX = GameCanvas.pxFirst;
+            mapDownY = GameCanvas.pyFirst;
+            Vector2 origin = new Vector2(mapDownX, mapDownY);
+            mapBackPressed = !inUniverseMap && UniverseBackButtonBounds.Contains(origin);
+            mapActionPressed = !inUniverseMap && (CanTravel || AutoMap.isXmaping) && MapActionBounds.Contains(origin);
+            mapPointerDownInScroll = view.Contains(origin);
+            pointerIsDowning = mapBackPressed || mapActionPressed || mapPointerDownInScroll;
+            mapDragged = false;
+            mapStartScrollX = cmxMap;
+            mapStartScrollY = cmyMap;
+        }
+        if (pointerIsDowning)
+        {
+            int dx = mapDownX - GameCanvas.px;
+            int dy = mapDownY - GameCanvas.py;
+            mapDragged |= Mathf.Abs(dx) > MapDragThreshold || Mathf.Abs(dy) > MapDragThreshold;
+            if (mapDragged && mapPointerDownInScroll)
+            {
+                cmxMap = Mathf.Clamp(mapStartScrollX + dx, 0, cmxMapLim);
+                cmyMap = Mathf.Clamp(mapStartScrollY + dy, 0, cmyMapLim);
+            }
+            if (GameCanvas.isPointerJustRelease)
+            {
+                bool back = mapBackPressed && UniverseBackButtonBounds.Contains(pointer);
+                bool action = mapActionPressed && MapActionBounds.Contains(pointer);
+                bool tap = mapPointerDownInScroll && view.Contains(pointer);
+                pointerIsDowning = mapBackPressed = mapActionPressed = mapPointerDownInScroll = false;
+                GameCanvas.clearAllPointerEvent();
+                if (mapDragged) return;
+                if (back)
+                {
+                    SoundMn.gI().buttonClick();
+                    NavigateMapBack();
+                }
+                else if (action) PerformMapAction();
+                else if (tap && !ActivateWorldMapPoint(planet, (int)pointer.x + cmxMap, (int)pointer.y + cmyMap))
+                    selectedMapId = -1;
+                return;
+            }
+            if (!GameCanvas.isPointerDown)
+                pointerIsDowning = mapBackPressed = mapActionPressed = mapPointerDownInScroll = false;
+        }
         if (GameCanvas.keyHold[(!Main.isPC) ? 2 : 21])
         {
             yMove -= 5;
-            cmyMap = yMove - (yScroll + hScroll / 2);
+            cmyMap = yMove - (yScroll + MapViewHeight / 2);
             if (yMove < yScroll)
             {
                 yMove = yScroll;
@@ -2389,53 +2899,39 @@ public partial class Panel : IActionListener, IChatable
         if (GameCanvas.keyHold[(!Main.isPC) ? 8 : 22])
         {
             yMove += 5;
-            cmyMap = yMove - (yScroll + hScroll / 2);
-            if (yMove > yScroll + 200)
+            cmyMap = yMove - (yScroll + MapViewHeight / 2);
+            if (yMove > yScroll + mapH)
             {
-                yMove = yScroll + 200;
+                yMove = yScroll + mapH;
             }
         }
         if (GameCanvas.keyHold[(!Main.isPC) ? 4 : 23])
         {
             xMove -= 5;
-            cmxMap = xMove - wScroll / 2;
-            if (xMove < 16)
+            cmxMap = xMove - xScroll - wScroll / 2;
+            if (xMove < xScroll)
             {
-                xMove = 16;
+                xMove = xScroll;
             }
         }
         if (GameCanvas.keyHold[(!Main.isPC) ? 6 : 24])
         {
             xMove += 5;
-            cmxMap = xMove - wScroll / 2;
-            if (xMove > 250)
+            cmxMap = xMove - xScroll - wScroll / 2;
+            if (xMove > xScroll + mapW)
             {
-                xMove = 250;
+                xMove = xScroll + mapW;
             }
         }
-        if (GameCanvas.isPointerDown)
+        if (!GameCanvas.isTouch && GameCanvas.keyPressed[(!Main.isPC) ? 5 : 25])
         {
-            pointerIsDowning = true;
-            if (!trans)
-            {
-                pa1 = cmxMap;
-                pa2 = cmyMap;
-                trans = true;
-            }
-            cmxMap = pa1 + (GameCanvas.pxLast - GameCanvas.px);
-            cmyMap = pa2 + (GameCanvas.pyLast - GameCanvas.py);
-        }
-        if (GameCanvas.isPointerJustRelease)
-        {
-            trans = false;
-            GameCanvas.pxLast = GameCanvas.px;
-            GameCanvas.pyLast = GameCanvas.py;
-            pX = GameCanvas.pxLast + cmxMap;
-            pY = GameCanvas.pyLast + cmyMap;
-        }
-        if (GameCanvas.isPointerClick)
-        {
-            pointerIsDowning = false;
+            GameCanvas.keyPressed[(!Main.isPC) ? 5 : 25] = false;
+            int hit = inUniverseMap || HitsFutureShip(planet, xMove, yMove) ? -1 : FindNearestMapPoint(planet, xMove, yMove, MapTouchRadius);
+            if (hit >= 0 && selectedMapId == planet.Points[hit].x && (CanTravel || AutoMap.isXmaping))
+                PerformMapAction();
+            else
+                ActivateWorldMapPoint(planet, xMove, yMove);
+            return;
         }
         if (cmxMap < 0)
         {
@@ -3419,41 +3915,7 @@ public partial class Panel : IActionListener, IChatable
         {
             return;
         }
-        if (TileMap.lastPlanetId != TileMap.planetID)
-        {
-            Res.outz("LOAD TAM HINH");
-            imgMap = GameCanvas.loadImageRMS("/img/map" + TileMap.planetID + ".png");
-            TileMap.lastPlanetId = TileMap.planetID;
-        }
-        cmxMap = getXMap() - wScroll / 2;
-        cmyMap = getYMap() + yScroll - (yScroll + hScroll / 2);
-        pa1 = cmxMap;
-        pa2 = cmyMap;
-        cmxMapLim = 250 - wScroll;
-        cmyMapLim = 220 - hScroll;
-        if (cmxMapLim < 0)
-        {
-            cmxMapLim = 0;
-        }
-        if (cmyMapLim < 0)
-        {
-            cmyMapLim = 0;
-        }
-        for (int i = 0; i < mapId[TileMap.planetID].Length; i++)
-        {
-            if (TileMap.mapID == mapId[TileMap.planetID][i])
-            {
-                xMove = mapX[TileMap.planetID][i] + xScroll;
-                yMove = mapY[TileMap.planetID][i] + yScroll + 5;
-                break;
-            }
-        }
-        xMap = getXMap() + xScroll;
-        yMap = getYMap() + yScroll;
-        xMapTask = getXMapTask() + xScroll;
-        yMapTask = getYMapTask() + yScroll;
-        Resources.UnloadUnusedAssets();
-        GC.Collect();
+        LoadMapPlanet(FindPlanetIndexForCurrentMap());
     }
 
     private void setTabTask()
@@ -5430,9 +5892,21 @@ public partial class Panel : IActionListener, IChatable
         }
         if (type == 4)
         {
-            mFont.tahoma_7b_dark.drawString(g, mResources.map, startTabPos + TAB_W / 2, 59, mFont.CENTER);
-            g.setColor(13524492);
-            g.fillRect(X + 1, 78, W - 2, 1);
+            Rect header = MapHeaderBounds;
+            InventoryFrame.Clip(g, header);
+            mFont font = mFont.tahoma_7b_dark;
+            int textY = Mathf.RoundToInt(header.center.y - font.getHeight() * 0.5f);
+            string title = "Bản đồ vũ trụ";
+            float titleLeft = header.x;
+            if (!inUniverseMap)
+            {
+                Rect back = UniverseBackButtonBounds;
+                InventoryFrame.PaintSection(g, back, mapBackPressed ? InventoryFrame.Accent : InventoryFrame.EquipmentBackground);
+                font.drawString(g, openedFromEarth ? "Trái đất" : "Vũ trụ", (int)back.center.x, textY, mFont.CENTER);
+                titleLeft = back.xMax;
+                title = worldMapPlanets[viewPlanetIndex].Name;
+            }
+            font.drawString(g, title, Mathf.RoundToInt((titleLeft + header.xMax) * 0.5f), textY, mFont.CENTER);
             return;
         }
         if (type == 7 && currentTabName.Length <= 1)
@@ -5679,7 +6153,8 @@ public partial class Panel : IActionListener, IChatable
 
     private void paintMapInfo(mGraphics g)
     {
-        mFont.tahoma_7b_white.drawString(g, mResources.MENUGENDER[TileMap.planetID], 60, 4, mFont.LEFT);
+        int planetIdx = Mathf.Clamp(TileMap.planetID, 0, mResources.MENUGENDER.Length - 1);
+        mFont.tahoma_7b_white.drawString(g, mResources.MENUGENDER[planetIdx], 60, 4, mFont.LEFT);
         string text = string.Empty;
         if (TileMap.mapID >= 135 && TileMap.mapID <= 138)
         {
@@ -5776,7 +6251,12 @@ public partial class Panel : IActionListener, IChatable
     {
         g.setClip(X + 1, Y, W - 2, yScroll - 2);
         g.setColor(9993045);
-        g.fillRect(X, Y, W - 2, 50);
+        if (type == 4)
+        {
+            g.setClip(X + 1, Y + 1, W - 2, MapInfoHeight - 1);
+            g.fillRect(X + 1, Y + 1, W - 2, MapInfoHeight - 1);
+        }
+        else g.fillRect(X, Y, W - 2, 50);
         switch (type)
         {
             case 0:
@@ -6006,113 +6486,354 @@ public partial class Panel : IActionListener, IChatable
     {
     }
 
+    private void PaintMapMarkerLabel(mGraphics g, string label, int x, int y)
+    {
+        if (x < cmxMap || x >= cmxMap + wScroll) return;
+        mFont font = mFont.tahoma_7b_yellow;
+        int margin = (font.getWidth(label) + 1) / 2 + 3;
+        int center = Mathf.Clamp(x - cmxMap, margin, wScroll - margin);
+        font.drawString(g, label, xScroll + cmxMap + center, yScroll + y, mFont.CENTER, mFont.tahoma_7_grey);
+    }
+
     public void paintMap(mGraphics g)
     {
-        g.setClip(xScroll, yScroll, wScroll, hScroll);
+        g.setClip(xScroll - 1, yScroll - 1, wScroll + 2, MapViewHeight + 2);
+        g.setColor(InventoryFrame.Border);
+        g.drawRect(xScroll - 1, yScroll - 1, wScroll + 1, MapViewHeight + 1);
+        if (inUniverseMap)
+        {
+            paintUniverseMap(g);
+            return;
+        }
+        WorldMapPlanet planet = GetWorldMapPlanet(viewPlanetIndex);
+        if (planet.UsesList)
+        {
+            PaintDestinations(g, planet);
+            return;
+        }
+        int rightEdge = xScroll + MapContentWidth - 30;
+        g.setClip(xScroll, yScroll, wScroll, MapViewHeight);
+        PaintWorldMapArtwork(g, planetMapImage);
         g.translate(-cmxMap, -cmyMap);
-        g.drawImage(imgMap, xScroll, yScroll, 0);
-        int head = Char.myCharz().head;
-        Part part = GameScr.parts[head];
-        SmallImage.drawSmallImage(g, part.pi[Char.CharInfo[0][0][0]].id, xMap, yMap + 5, 0, 3);
-        int align = mFont.CENTER;
-        if (xMap <= 40)
+        if (planet.PlanetId == 0 && FuturePlanetIndex >= 0)
         {
-            align = mFont.LEFT;
+            Vector2Int center = FutureShipCenter;
+            PaintMapMarkerLabel(g, worldMapPlanets[FuturePlanetIndex].Name, center.x, center.y + FutureShipHeight / 2);
         }
-        if (xMap >= 220)
+        int destination = MapDestination;
+        int xMap = -1, yMap = -1;
+        foreach (Vector3Int point in planet.Points)
         {
-            align = mFont.RIGHT;
-        }
-        mFont.tahoma_7b_yellow.drawString(g, TileMap.mapName, xMap, yMap - 12, align, mFont.tahoma_7_grey);
-        int num = -1;
-        if (GameScr.getTaskMapId() != -1)
-        {
-            for (int i = 0; i < mapId[TileMap.planetID].Length; i++)
+            if (point.x == TileMap.mapID)
             {
-                if (mapId[TileMap.planetID][i] == GameScr.getTaskMapId())
+                xMap = xScroll + MapPixel(point.y);
+                yMap = yScroll + MapPixel(point.z);
+            }
+            if (!IsSpaceshipStationMap(point.x)) continue;
+            PaintMapMarkerLabel(g, "Trạm tàu", MapPixel(point.y), MapPixel(point.z) + 12);
+        }
+        if (xMap >= xScroll)
+        {
+            int head = Char.myCharz().head;
+            Part part = GameScr.parts[head];
+            SmallImage.drawSmallImage(g, part.pi[Char.CharInfo[0][0][0]].id, xMap, yMap + 5, 0, 3);
+            int align = mFont.CENTER;
+            if (xMap <= xScroll + 40)
+            {
+                align = mFont.LEFT;
+            }
+            if (xMap >= rightEdge)
+            {
+                align = mFont.RIGHT;
+            }
+            mFont.tahoma_7b_yellow.drawString(g, TileMap.mapName, xMap, yMap - 12, align, mFont.tahoma_7_grey);
+        }
+        int num = -1;
+        int taskMapId = GameScr.getTaskMapId();
+        if (taskMapId != -1)
+        {
+            for (int i = 0; i < planet.Points.Length; i++)
+            {
+                if (planet.Points[i].x == taskMapId)
                 {
                     num = i;
                     break;
                 }
-                num = 4;
             }
-            if (GameCanvas.gameTick % 4 > 0)
+            if (num != -1 && GameCanvas.gameTick % 4 > 0)
             {
-                g.drawImage(ItemMap.imageFlare, xScroll + mapX[TileMap.planetID][num], yScroll + mapY[TileMap.planetID][num], 3);
+                g.drawImage(ItemMap.imageFlare, xScroll + MapPixel(planet.Points[num].y), yScroll + MapPixel(planet.Points[num].z), 3);
             }
         }
         if (!GameCanvas.isTouch)
         {
             g.drawImage(imgBantay, xMove, yMove, StaticObj.TOP_RIGHT);
-            for (int j = 0; j < mapX[TileMap.planetID].Length; j++)
+            int hover = HitsFutureShip(planet, xMove, yMove) ? -1 : FindNearestMapPoint(planet, xMove, yMove, MapTouchRadius);
+            if (hover >= 0)
             {
-                int num2 = mapX[TileMap.planetID][j] + xScroll;
-                int num3 = mapY[TileMap.planetID][j] + yScroll;
-                if (Res.inRect(num2 - 15, num3 - 15, 30, 30, xMove, yMove))
+                int num2 = MapPixel(planet.Points[hover].y) + xScroll;
+                int num3 = MapPixel(planet.Points[hover].z) + yScroll;
+                int align = mFont.CENTER;
+                if (num2 <= xScroll + 30)
                 {
-                    align = mFont.CENTER;
-                    if (num2 <= 20)
-                    {
-                        align = mFont.LEFT;
-                    }
-                    if (num2 >= 220)
-                    {
-                        align = mFont.RIGHT;
-                    }
-                    mFont.tahoma_7b_yellow.drawString(g, TileMap.mapNames[mapId[TileMap.planetID][j]], num2, num3 - 12, align, mFont.tahoma_7_grey);
-                    break;
+                    align = mFont.LEFT;
                 }
+                if (num2 >= rightEdge)
+                {
+                    align = mFont.RIGHT;
+                }
+                mFont.tahoma_7b_yellow.drawString(g, TileMap.mapNames[planet.Points[hover].x], num2, num3 - 12, align, mFont.tahoma_7_grey);
             }
         }
-        else if (!trans)
+        foreach (Vector3Int point in planet.Points)
         {
-            for (int k = 0; k < mapX[TileMap.planetID].Length; k++)
-            {
-                int num4 = mapX[TileMap.planetID][k] + xScroll;
-                int num5 = mapY[TileMap.planetID][k] + yScroll;
-                if (Res.inRect(num4 - 15, num5 - 15, 30, 30, pX, pY))
-                {
-                    align = mFont.CENTER;
-                    if (num4 <= 30)
-                    {
-                        align = mFont.LEFT;
-                    }
-                    if (num4 >= 220)
-                    {
-                        align = mFont.RIGHT;
-                    }
-                    g.drawImage(imgBantay, num4, num5, StaticObj.TOP_RIGHT);
-                    mFont.tahoma_7b_yellow.drawString(g, TileMap.mapNames[mapId[TileMap.planetID][k]], num4, num5 - 12, align, mFont.tahoma_7_grey);
-                    break;
-                }
-            }
+            if (point.x != destination || point.x == TileMap.mapID) continue;
+            int px = xScroll + MapPixel(point.y);
+            int py = yScroll + MapPixel(point.z);
+            if (planet.Outlines == null) g.drawImage(ItemMap.imageFlare, px, py, 3);
+            g.drawImage(imgBantay, px, py, StaticObj.TOP_RIGHT);
+            break;
         }
         g.translate(-g.getTranslateX(), -g.getTranslateY());
         if (num != -1)
         {
-            if (mapX[TileMap.planetID][num] + xScroll < cmxMap)
+            if (MapPixel(planet.Points[num].y) < cmxMap)
             {
-                g.drawRegion(Mob.imgHP, 0, 0, 9, 6, 5, xScroll + 5, yScroll + hScroll / 2 - 4, 0);
+                g.drawRegion(Mob.imgHP, 0, 0, 9, 6, 5, xScroll + 5, yScroll + MapViewHeight / 2 - 4, 0);
             }
-            if (cmxMap + wScroll < mapX[TileMap.planetID][num] + xScroll)
+            if (cmxMap + wScroll < MapPixel(planet.Points[num].y))
             {
-                g.drawRegion(Mob.imgHP, 0, 0, 9, 6, 6, xScroll + wScroll - 5, yScroll + hScroll / 2 - 4, StaticObj.TOP_RIGHT);
+                g.drawRegion(Mob.imgHP, 0, 0, 9, 6, 6, xScroll + wScroll - 5, yScroll + MapViewHeight / 2 - 4, StaticObj.TOP_RIGHT);
             }
-            if (mapY[TileMap.planetID][num] < cmyMap)
+            if (MapPixel(planet.Points[num].z) < cmyMap)
             {
                 g.drawRegion(Mob.imgHP, 0, 0, 9, 6, 1, xScroll + wScroll / 2, yScroll + 5, StaticObj.TOP_CENTER);
             }
-            if (mapY[TileMap.planetID][num] > cmyMap + hScroll)
+            if (MapPixel(planet.Points[num].z) > cmyMap + MapViewHeight)
             {
-                g.drawRegion(Mob.imgHP, 0, 0, 9, 6, 0, xScroll + wScroll / 2, yScroll + hScroll - 5, StaticObj.BOTTOM_HCENTER);
+                g.drawRegion(Mob.imgHP, 0, 0, 9, 6, 0, xScroll + wScroll / 2, yScroll + MapViewHeight - 5, StaticObj.BOTTOM_HCENTER);
             }
         }
+        PaintMapBar(g, destination);
+    }
+
+    private int MapDestination => selectedMapId >= 0 ? selectedMapId : AutoMap.isXmaping ? AutoMap.IdMapEnd : -1;
+
+    private void PaintDestinations(mGraphics g, WorldMapPlanet planet)
+    {
+        int rowHeight = DestinationRowHeight;
+        int destination = MapDestination;
+        g.setClip(xScroll, yScroll, wScroll, MapViewHeight);
+        for (int i = cmyMap / rowHeight; i < planet.Points.Length; i++)
+        {
+            int y = yScroll + i * rowHeight - cmyMap;
+            if (y >= yScroll + MapViewHeight) break;
+            int id = planet.Points[i].x;
+            if (TileMap.mapNames == null || id >= TileMap.mapNames.Length) continue;
+            bool current = id == TileMap.mapID;
+            bool highlighted = id == destination || (!GameCanvas.isTouch && (yMove - yScroll) / rowHeight == i);
+            Rect row = new Rect(xScroll + 3, y + 2, wScroll - 6, rowHeight - 4);
+            InventoryFrame.PaintSection(g, row, highlighted ? InventoryFrame.Accent : InventoryFrame.EquipmentBackground);
+            mFont font = current ? mFont.tahoma_7b_green2 : mFont.tahoma_7b_dark;
+            font.drawString(g, TileMap.mapNames[id], (int)row.center.x, (int)row.center.y - font.getHeight() / 2, mFont.CENTER);
+        }
+        PaintMapBar(g, destination);
+    }
+
+    private void PaintMapBar(mGraphics g, int destination)
+    {
+        g.setClip(xScroll, yScroll + MapViewHeight + 1, wScroll, MapBarHeight - 1);
+        bool showAction = CanTravel || AutoMap.isXmaping;
+        Rect button = MapActionBounds;
+        int centerY = (int)button.center.y;
+        mFont font = mFont.tahoma_7b_dark;
+        if (showAction)
+        {
+            Rect skin = new Rect(button.x, button.y + 4, button.width, button.height - 8);
+            InventoryFrame.PaintSection(g, skin, mapActionPressed || CanTravel ? InventoryFrame.Accent : InventoryFrame.EquipmentBackground);
+            font.drawString(g, CanTravel ? "Đi tới" : "Dừng", (int)skin.center.x, centerY - font.getHeight() / 2, mFont.CENTER);
+        }
+        string label = "Chạm để chọn điểm đến";
+        if (destination >= 0 && TileMap.mapNames != null && destination < TileMap.mapNames.Length)
+        {
+            label = TileMap.mapNames[destination] ?? "";
+            if (destination == TileMap.mapID) label = "Đang ở " + label;
+            else if (AutoMap.isXmaping && destination == AutoMap.IdMapEnd)
+                label = (AutoMap.xmapErrr ? "Chưa thể tới " : "Đang tới ") + label;
+        }
+        int width = wScroll - (showAction ? (int)button.width : 0) - 8;
+        int labelX = xScroll + 4 + width / 2;
+        if (font.getWidth(label) > width) font = mFont.tahoma_7_grey;
+        if (font.getWidth(label) > width)
+        {
+            string[] lines = font.splitFontArray(label, width);
+            int count = Mathf.Min(2, lines.Length);
+            for (int i = 0; i < count; i++)
+                font.drawString(g, lines[i], labelX, centerY - count * font.getHeight() / 2 + i * font.getHeight(), mFont.CENTER);
+        }
+        else font.drawString(g, label, labelX, centerY - font.getHeight() / 2, mFont.CENTER);
+        g.setClip(xScroll, yScroll, wScroll, hScroll);
+    }
+
+    private static Texture2D mapPointGlow;
+
+    private static Texture2D GetMapPointGlow()
+    {
+        if (mapPointGlow != null) return mapPointGlow;
+
+        // Soft warm-gold core with a slightly deeper amber halo so it stays legible on bright sand and snow without glaring.
+        const int size = 96;
+        var pixels = new Color32[size * size];
+        for (int y = 0; y < size; y++)
+        {
+            float dy = (2f * y + 1 - size) / size;
+            for (int x = 0; x < size; x++)
+            {
+                float dx = (2f * x + 1 - size) / size;
+                float r2 = dx * dx + dy * dy;
+                float halo = Mathf.Exp(-5.5f * r2);
+                float core = Mathf.Exp(-30f * r2);
+                pixels[y * size + x] = new Color(
+                    Mathf.Lerp(0.96f, 1f, core),
+                    Mathf.Lerp(0.68f, 0.95f, core),
+                    Mathf.Lerp(0.10f, 0.55f, core),
+                    Mathf.Clamp01(0.44f * halo + 0.24f * core));
+            }
+        }
+        mapPointGlow = new Texture2D(size, size, TextureFormat.RGBA32, false)
+        {
+            filterMode = FilterMode.Bilinear,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        mapPointGlow.SetPixels32(pixels);
+        mapPointGlow.Apply(false, true);
+        return mapPointGlow;
+    }
+
+    private void PaintWorldMapArtwork(mGraphics g, Texture2D artwork)
+    {
+        if (artwork == null || wScroll <= 0 || MapViewHeight <= 0) return;
+        int zoom = mGraphics.zoomLevel;
+        Color color = GUI.color;
+        GUI.color = Color.white;
+        GUI.BeginGroup(new Rect((xScroll + g.getTranslateX()) * zoom, (yScroll + g.getTranslateY()) * zoom,
+            wScroll * zoom, MapViewHeight * zoom));
+        try
+        {
+            float width = inUniverseMap ? MapContentWidth : PlanetWidth;
+            float height = artwork.height * width / artwork.width;
+            Rect imageRect = new Rect(-cmxMap * zoom, -cmyMap * zoom, width * zoom, height * zoom);
+            GUI.DrawTexture(imageRect, artwork);
+            if (inUniverseMap) PaintUniverseOverlay(zoom);
+            else if (worldMapPlanets[viewPlanetIndex].PlanetId == 0 && FuturePlanetIndex >= 0)
+            {
+                if (futureShip == null) futureShip = LoadBundledMapArtwork("/mainImage/myTexture2dfutherShip.png");
+                if (futureShip != null)
+                {
+                    Vector2Int center = FutureShipCenter;
+                    float h = FutureShipHeight * zoom;
+                    float w = h * futureShip.width / futureShip.height;
+                    GUI.DrawTexture(new Rect((center.x - cmxMap) * zoom - w / 2,
+                        (center.y - cmyMap) * zoom - h / 2, w, h), futureShip);
+                }
+            }
+            else if (worldMapPlanets[viewPlanetIndex].Outlines != null)
+            {
+                foreach (MapOutline outline in worldMapPlanets[viewPlanetIndex].Outlines.Values)
+                    outline.Draw(imageRect);
+            }
+            else if (worldMapPlanets[viewPlanetIndex].NeedsPointGlows)
+            {
+                // Original maps already have the idle glows painted into the terrain.
+                Texture2D flare = GetMapPointGlow();
+                const int glowRadius = 20;
+                GUI.color = new Color(1f, 1f, 1f, 0.88f + 0.12f * Mathf.Sin(Time.unscaledTime * 2f));
+                foreach (Vector3Int point in worldMapPlanets[viewPlanetIndex].Points)
+                {
+                    if (point.x == TileMap.mapID || point.x == MapDestination || AutoMap.IsOtherRaceHomeMap(point.x)) continue;
+                    GUI.DrawTexture(new Rect((MapPixel(point.y) - cmxMap - glowRadius) * zoom, (MapPixel(point.z) - cmyMap - glowRadius) * zoom,
+                        2 * glowRadius * zoom, 2 * glowRadius * zoom), flare);
+                }
+            }
+        }
+        finally
+        {
+            GUI.EndGroup();
+            GUI.color = color;
+        }
+    }
+
+    // Coordinates are local to the clipped artwork group, in physical pixels.
+    private void PaintUniverseOverlay(int zoom)
+    {
+        float scale = MapContentWidth * zoom / 1000f;
+        Texture2D star = BackgroudEffect.imgSao?.texture;
+        if (star != null)
+        {
+            for (int i = 0; i < UniverseStars.Length; i++)
+            {
+                Vector2Int pos = UniverseStars[i];
+                float size = (i % 2 == 0 ? 38 : 28) * scale;
+                float glow = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 2.5f + i * 2.4f);
+                GUI.color = new Color(1, 1, 1, glow);
+                GUI.DrawTextureWithTexCoords(new Rect(pos.x * scale - size / 2,
+                    pos.y * scale - cmyMap * zoom - size / 2, size, size), star, new Rect(0, 0, 1, 1f / 3));
+            }
+        }
+        GUI.color = Color.white;
+        Vector3Int node = worldMapPlanets[FindPlanetIndexForCurrentMap()].UniverseNode;
+        if (node.z <= 0) return;
+        float radius = (node.z / 2f + 13) * scale;
+        float cx = node.x * scale;
+        float cy = node.y * scale - cmyMap * zoom;
+        Color gold = new Color32(255, 222, 116, 255);
+        GUI.DrawTexture(new Rect(cx - radius, cy - radius, radius * 2, radius * 2),
+            Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 1f, gold, Mathf.Max(1, 5 * scale), radius);
+        GUI.color = gold;
+        int arrow = Mathf.Max(4, Mathf.RoundToInt(30 * scale));
+        for (int i = 0; i < arrow; i++)
+        {
+            int half = Mathf.CeilToInt((arrow - i) * 0.67f);
+            GUI.DrawTexture(new Rect(cx - half, cy - radius - arrow - 7 * scale + i, 2 * half, 1), Texture2D.whiteTexture);
+        }
+    }
+
+    private static readonly Vector2Int[] UniverseStars =
+    {
+        new Vector2Int(425, 346), new Vector2Int(857, 260), new Vector2Int(215, 589),
+        new Vector2Int(597, 450), new Vector2Int(575, 819), new Vector2Int(366, 1015),
+        new Vector2Int(862, 1050), new Vector2Int(361, 1135), new Vector2Int(728, 1478)
+    };
+
+    private void paintUniverseMap(mGraphics g)
+    {
+        int currentPlanetIdx = FindPlanetIndexForCurrentMap();
+        g.setClip(xScroll, yScroll, wScroll, hScroll);
+        g.setColor(0x090f25);
+        g.fillRect(xScroll, yScroll, wScroll, hScroll);
+        PaintWorldMapArtwork(g, imgUniverseMap);
+        g.translate(-cmxMap, -cmyMap);
+        for (int i = 0; i < worldMapPlanets.Length; i++)
+        {
+            WorldMapPlanet planet = worldMapPlanets[i];
+            if (planet.UniverseNode.z <= 0) continue;
+            Rect node = UniversePlanetBounds(planet);
+            mFont font = i == currentPlanetIdx ? mFont.tahoma_7b_yellow : mFont.tahoma_7b_white;
+            int margin = font.getWidth(planet.Name) / 2 + 1;
+            int cx = Mathf.Clamp(Mathf.RoundToInt(node.center.x), xScroll + margin, xScroll + wScroll - margin);
+            font.drawString(g, planet.Name, cx, Mathf.RoundToInt(node.yMax) + 3, mFont.CENTER, mFont.tahoma_7_grey);
+        }
+        if (!GameCanvas.isTouch)
+        {
+            g.drawImage(imgBantay, xMove, yMove, StaticObj.TOP_RIGHT);
+        }
+        g.translate(-g.getTranslateX(), -g.getTranslateY());
     }
 
     private Rect QuestMapButtonBounds => new Rect(xScroll + wScroll / 2 - 35,
         yScroll + hScroll - (GameCanvas.h <= 300 ? 15 : 20) - 15, 70, 30);
 
-    private bool ShowQuestMapButton => isPaintMap && !GameScr.gI().isMapDocNhan() && !GameScr.gI().isMapFize();
+    private bool ShowQuestMapButton => isPaintMap && !GameScr.gI().isMapDocNhan() && (!GameScr.gI().isMapFize() || FindMappedPlanet() >= 0);
     private int QuestScrollHeight => Mathf.Max(0, hScroll - 35);
     private readonly Dictionary<(mFont Font, string Text, int Width), string[]> questWrappedLines = new Dictionary<(mFont, string, int), string[]>();
 
@@ -6428,8 +7149,7 @@ public partial class Panel : IActionListener, IChatable
         Res.outz("HIDE PANELLLLLLLLLLLLLLLLLLLLLL");
         SoundMn.gI().buttonClose();
         GameScr.isPaint = true;
-        TileMap.lastPlanetId = -1;
-        imgMap = null;
+        planetMapImage = null;
         mSystem.gcc();
         isClanOption = false;
         isClose = true;
@@ -6476,12 +7196,7 @@ public partial class Panel : IActionListener, IChatable
         }
         SoundMn.gI().buttonClose();
         GameScr.isPaint = true;
-        TileMap.lastPlanetId = -1;
-        if (imgMap != null)
-        {
-            imgMap.texture = null;
-            imgMap = null;
-        }
+        planetMapImage = null;
         mSystem.gcc();
         isClanOption = false;
         if (type == 0) functionsSocialList = false;
@@ -7907,12 +8622,7 @@ public partial class Panel : IActionListener, IChatable
 
     private void doFireMap()
     {
-        if (imgMap != null)
-        {
-            imgMap.texture = null;
-            imgMap = null;
-        }
-        TileMap.lastPlanetId = -1;
+        planetMapImage = null;
         mSystem.gcc();
         SmallImage.loadBigRMS();
         setTypeMain();
@@ -9804,54 +10514,6 @@ public partial class Panel : IActionListener, IChatable
         BODY_BAG = 5;
         BAG_PET = 6;
         PET_BAG = 7;
-        mapIdTraidat = new int[16]
-        {
-            21, 0, 1, 2, 24, 3, 4, 5, 6, 27,
-            28, 29, 30, 42, 47, 46
-        };
-        mapXTraidat = new int[16]
-        {
-            39, 42, 105, 93, 61, 93, 142, 165, 210, 100,
-            165, 220, 233, 10, 125, 125
-        };
-        mapYTraidat = new int[16]
-        {
-            28, 60, 48, 96, 88, 131, 136, 95, 32, 200,
-            189, 167, 120, 110, 20, 20
-        };
-        mapIdNamek = new int[14]
-        {
-            22, 7, 8, 9, 25, 11, 12, 13, 10, 31,
-            32, 33, 34, 43
-        };
-        mapXNamek = new int[14]
-        {
-            55, 30, 93, 80, 24, 149, 219, 220, 233, 170,
-            148, 195, 148, 10
-        };
-        mapYNamek = new int[14]
-        {
-            136, 84, 69, 34, 25, 42, 32, 110, 192, 70,
-            106, 156, 210, 57
-        };
-        mapIdSaya = new int[14]
-        {
-            23, 14, 15, 16, 26, 17, 18, 20, 19, 35,
-            36, 37, 38, 44
-        };
-        mapXSaya = new int[14]
-        {
-            90, 95, 144, 234, 231, 122, 176, 158, 205, 54,
-            105, 159, 231, 27
-        };
-        mapYSaya = new int[14]
-        {
-            10, 43, 20, 36, 69, 87, 112, 167, 160, 151,
-            173, 207, 194, 29
-        };
-        mapId = new int[3][] { mapIdTraidat, mapIdNamek, mapIdSaya };
-        mapX = new int[3][] { mapXTraidat, mapXNamek, mapXSaya };
-        mapY = new int[3][] { mapYTraidat, mapYNamek, mapYSaya };
         CanNapTien = false;
         WIDTH_PANEL = 240;
         color1 = new int[3] { 2327248, 8982199, 16713222 };

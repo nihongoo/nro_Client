@@ -38,40 +38,44 @@ namespace Mod.CuongLe
                         {
                             return;
                         }
-                        if (!isTeleNpc)
+                        if (ignoreClientRestrictions)
+                        {
+                            var npc = GameScr.findNPCInMap((short)Npc);
+                            if (npc == null || npc.isHide) return;
+                            Char player = Char.myCharz();
+                            if (System.Math.Abs(player.cx - npc.cx) > 24 || System.Math.Abs(player.cy - npc.cy) > 24)
+                            {
+                                WalkTo(npc.cx, npc.cy);
+                                return;
+                            }
+                            if (mSystem.currentTimeMillis() < nextWaypointRequest) return;
+                            nextWaypointRequest = mSystem.currentTimeMillis() + 2000;
+                            player.currentMovePoint = null;
+                            Service.gI().charMove();
+                        }
+                        else if (!isTeleNpc)
                         {
                             ModProCuongLe.teleNPC(Npc);
                             isTeleNpc = true;
                             teleNpcStartTime = mSystem.currentTimeMillis();
+                            return;
                         }
-                        else
+                        else if (mSystem.currentTimeMillis() - teleNpcStartTime < 300)
                         {
-                            if (mSystem.currentTimeMillis() - teleNpcStartTime < 300)
-                            {
-                                return;
-                            }
-                            Service.gI().openMenu(Npc);
-                            bool flag = Char.myCharz().taskMaint.taskId > 30;
-                            int num = Index;
-                            if (TileMap.mapID == 19 && MapID == 68 && Char.myCharz().taskMaint.taskId == 23)
-                            {
-                                num = 0;
-                            }
-                            if (TileMap.mapID == 19 && MapID == 109 && !flag)
-                            {
-                                num = 1;
-                            }
-                            Service.gI().confirmMenu((short)Npc, (sbyte)num);
-                            if (Index2 != -1)
-                            {
-                                Service.gI().confirmMenu((short)Npc, (sbyte)Index2);
-                                if (Index3 != -1)
-                                {
-                                    Service.gI().confirmMenu((short)Npc, (sbyte)Index3);
-                                }
-                            }
-                            isTeleNpc = false;
+                            return;
                         }
+                        Service.gI().openMenu(Npc);
+                        int taskId = Char.myCharz().taskMaint?.taskId ?? 0;
+                        int option = Index;
+                        if (TileMap.mapID == 19 && MapID == 68 && taskId == 23) option = 0;
+                        if (TileMap.mapID == 19 && MapID == 109 && taskId <= 30) option = 1;
+                        Service.gI().confirmMenu((short)Npc, (sbyte)option);
+                        if (Index2 != -1)
+                        {
+                            Service.gI().confirmMenu((short)Npc, (sbyte)Index2);
+                            if (Index3 != -1) Service.gI().confirmMenu((short)Npc, (sbyte)Index3);
+                        }
+                        isTeleNpc = false;
                     }
                 }
                 else if (x != -1 && y != -1)
@@ -100,6 +104,27 @@ namespace Mod.CuongLe
 
             public void Enter(Waypoint waypoint)
             {
+                if (ignoreClientRestrictions)
+                {
+                    if (TileMap.mapID == 166 && MapID == 155)
+                    {
+                        LoadWaypointsInMap();
+                        waypoint = wayPointMapLeft ?? waypoint;
+                    }
+                    Char player = Char.myCharz();
+                    if (player.cx < waypoint.minX || player.cx > waypoint.maxX
+                        || player.cy < waypoint.minY || player.cy > waypoint.maxY)
+                    {
+                        if (waypoint.TryGetEntryPoint(out int x, out int y)) WalkTo(x, y);
+                        return;
+                    }
+                    if (Service.gI().SendWaypointPosition())
+                    {
+                        if (waypoint.isOffline || TileMap.isTrainingMap()) Service.gI().getMapOffline();
+                        else Service.gI().requestChangeMap();
+                    }
+                    return;
+                }
                 long now = mSystem.currentTimeMillis();
                 if (now < nextWaypointRequest) return;
                 nextWaypointRequest = now + 500;
@@ -189,6 +214,8 @@ namespace Mod.CuongLe
 
         public static bool xmapErrr;
 
+        private static bool ignoreClientRestrictions;
+
         public static AutoMap getInstance()
         {
             if (_Instance == null)
@@ -244,7 +271,7 @@ namespace Mod.CuongLe
 
             if (isFutureMap(IdMapEnd))
             {
-                if (Char.myCharz().taskMaint.taskId <= 24)
+                if (!ignoreClientRestrictions && Char.myCharz().taskMaint.taskId <= 24)
                 {
                     FinishXmap();
                     return;
@@ -322,8 +349,7 @@ namespace Mod.CuongLe
                     ShowMapsMenu((int[])p);
                     break;
                 case 7:
-                    isXmaping = true;
-                    IdMapEnd = (int)p;
+                    StartRunToMapId((int)p);
                     break;
                 case 8:
                     FinishXmap();
@@ -370,11 +396,50 @@ namespace Mod.CuongLe
             GameCanvas.menu.startAt(myVector, 3);
         }
 
-        public static void StartRunToMapId(int mapID)
+        public static bool IsOtherRaceHomeMap(int mapID)
         {
-            isXmaping = true;
-            IdMapEnd = mapID;
+            int gender = Char.myCharz().cgender;
+            return (mapID == 21 && gender != 0)
+                || (mapID == 22 && gender != 1)
+                || (mapID == 23 && gender != 2);
+        }
 
+        public static void StartWorldMapTo(int mapID)
+        {
+            if (mapID < 0 || mapID == TileMap.mapID || IsOtherRaceHomeMap(mapID))
+            {
+                return;
+            }
+            isUsingCapsule = false;
+            isOpeningPanel = false;
+            xmapErrr = false;
+            MapNavigation.Cancel();
+            Char.myCharz().currentMovePoint = null;
+            Char.myCharz().endMovePointCommand = null;
+            StartRoute(mapID, true);
+        }
+
+        public static void StartRunToMapId(int mapID) => StartRoute(mapID, false);
+
+        private static void StartRoute(int mapID, bool bypassRestrictions)
+        {
+            ignoreClientRestrictions = bypassRestrictions;
+            IdMapEnd = mapID;
+            isXmaping = true;
+        }
+
+        private static void WalkTo(int x, int y)
+        {
+            Char player = Char.myCharz();
+            if (player.currentMovePoint?.xEnd == x && player.currentMovePoint.yEnd == y) return;
+            MapNavigation.Cancel();
+            GameScr.instance.ClearPendingMapClick();
+            GameScr.instance.auto = 0;
+            GameScr.instance.clickMoving = false;
+            player.cancelAttack();
+            player.endMovePointCommand = null;
+            player.currentMovePoint = new MovePoint(x, y);
+            player.cdir = player.cx <= x ? 1 : -1;
         }
 
         public static void FinishXmap()
@@ -383,10 +448,13 @@ namespace Mod.CuongLe
             isUsingCapsule = false;
             isOpeningPanel = false;
             xmapErrr = false;
+            ignoreClientRestrictions = false;
         }
 
         public static void UpdateXmap(int mapID)
         {
+            if (ignoreClientRestrictions && (Char.ischangingMap || Char.isLoadingMap || !TileMap.CollisionReady
+                || Char.isLockKey || Char.myCharz().isLockMove || Char.myCharz().isTeleport || Controller.isStopReadMessage)) return;
             if (linkMaps.ContainsKey(999))
             {
                 linkMaps.Remove(999);
@@ -414,14 +482,12 @@ namespace Mod.CuongLe
                 long num = mSystem.currentTimeMillis();
                 if (num - lastErrorTime >= 1000)
                 {
-                    string errorMessage = GetErrorMessage(mapID, new List<int[]>(), Char.myCharz().cPower);
-                    //GameScr.info1.addInfo(errorMessage, 0);
                     lastErrorTime = num;
                     xmapErrr = true;
                 }
                 return;
             }
-            if (isUseCapsule)
+            if (isUseCapsule && !ignoreClientRestrictions)
             {
                 if (!isUsingCapsule && array.Length > 3)
                 {
@@ -515,7 +581,7 @@ namespace Mod.CuongLe
                 {
                     isUsingItem = false;
                 }
-                Goto(array[1]);
+                if (array.Length > 1) Goto(array[1]);
             }
         }
 
@@ -729,12 +795,10 @@ namespace Mod.CuongLe
             List<int[]> list = new List<int[]>();
             Queue<int[]> queue = new Queue<int[]>();
             HashSet<int> hashSet = new HashSet<int>();
-            Dictionary<int, int> dictionary = new Dictionary<int, int>();
             queue.Enqueue(new int[1] { TileMap.mapID });
             hashSet.Add(TileMap.mapID);
-            dictionary[TileMap.mapID] = -1;
             long cPower = Char.myCharz().cPower;
-            bool flag = Char.myCharz().taskMaint.taskId > 30;
+            bool flag = ignoreClientRestrictions || Char.myCharz().taskMaint.taskId > 30;
             while (queue.Count > 0)
             {
                 int[] array = queue.Dequeue();
@@ -750,24 +814,27 @@ namespace Mod.CuongLe
                     {
                         flag2 = false;
                     }
-                    foreach (int num2 in array)
+                    if (!ignoreClientRestrictions)
                     {
-                        if (num2 != 155 && num2 >= 153 && num2 <= 159 && cPower < 40000000000L)
+                        foreach (int num2 in array)
                         {
-                            flag2 = false;
-                            break;
-                        }
-                        if ((num2 == 155 || num2 == 166) && cPower < 60000000000L)
-                        {
-                            flag2 = false;
-                            break;
-                        }
-                        foreach (int num3 in idMapsTuongLai)
-                        {
-                            if (Char.myCharz().taskMaint.taskId <= 24 && num2 == num3)
+                            if (num2 != 155 && num2 >= 153 && num2 <= 159 && cPower < 40000000000L)
                             {
                                 flag2 = false;
                                 break;
+                            }
+                            if ((num2 == 155 || num2 == 166) && cPower < 60000000000L)
+                            {
+                                flag2 = false;
+                                break;
+                            }
+                            foreach (int num3 in idMapsTuongLai)
+                            {
+                                if (Char.myCharz().taskMaint.taskId <= 24 && num2 == num3)
+                                {
+                                    flag2 = false;
+                                    break;
+                                }
                             }
                         }
                     }
@@ -794,7 +861,6 @@ namespace Mod.CuongLe
                                 Array.Copy(array, array8, array.Length);
                                 array8[array.Length] = mapID2;
                                 queue.Enqueue(array8);
-                                dictionary[mapID2] = num;
                             }
                         }
                         else if (!hashSet.Contains(mapID2) && (flag || mapID2 < 105 || mapID2 > 110))
@@ -804,7 +870,6 @@ namespace Mod.CuongLe
                             Array.Copy(array, array9, array.Length);
                             array9[array.Length] = mapID2;
                             queue.Enqueue(array9);
-                            dictionary[mapID2] = num;
                         }
                     }
                 }
