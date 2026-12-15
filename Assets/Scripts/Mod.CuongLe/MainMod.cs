@@ -207,9 +207,6 @@ namespace Mod.CuongLe
 
         private static int fps = 0;
 
-    	private static int stopMap = 0;
-
-
         private static string statusCapcha;
 
         public static int countCaptchaSolved = 0;
@@ -419,21 +416,6 @@ namespace Mod.CuongLe
     		{
     			DoHoa.DrawFont.drawString(g, "Đang auto cất đồ vào rương khi full", 10, num, 0);
     			num += num2;
-    		}
-    		if (AutoMap.isXmaping)
-    		{
-                int xButtonMap = GameCanvas.w / 2 - GameScr.imgLbtn.getWidth() / 2;
-                int yButtonMap = GameCanvas.h / 2 - GameScr.imgLbtn.getHeight() / 2;
-                g.drawImage((stopMap != 1) ? GameScr.imgLbtn : GameScr.imgLbtnFocus, xButtonMap, yButtonMap);
-                int centerX = xButtonMap + GameScr.imgLbtn.getWidth() / 2;
-                int centerY = yButtonMap + GameScr.imgLbtn.getHeight() / 2 -3;
-                mFont.tahoma_7b_dark.drawString(g, "Stop Xmap", centerX, centerY, mFont.CENTER);
-    			string s = "Đang tới: " + TileMap.mapNames[AutoMap.IdMapEnd];
-    			if (AutoMap.xmapErrr)
-    			{
-    				s = "Bạn chưa thể tới: " + TileMap.mapNames[AutoMap.IdMapEnd];
-                }
-                DoHoa.DrawFont.drawString(g, s, centerX, yButtonMap - 12, mFont.CENTER);
     		}
     	}
 
@@ -1188,19 +1170,6 @@ namespace Mod.CuongLe
     	public static void updateTouch()
     	{
             if (ChatTextField.gI().isShow || GameCanvas.currentDialog != null) return;
-            if (AutoMap.isXmaping && GameCanvas.isPointerHoldIn(GameCanvas.w / 2 - GameScr.imgLbtn.getWidth() - 20, GameCanvas.h / 2 - GameScr.imgLbtn.getHeight()- 20, GameScr.imgLbtn.getWidth() + 60, GameScr.imgLbtn.getHeight()+ 60) && GameCanvas.isPointerJustRelease && GameCanvas.isPointerClick)
-            {
-    			stopMap = 1;
-                AutoMap.FinishXmap();
-                SoundMn.gI().buttonClick();
-                GameCanvas.clearAllPointerEvent();
-    			if (AutoTrain.isGoBack)
-    			{
-                    AutoTrain.isGoBack = false;
-
-                }
-    			stopMap = 0;
-            }
             // Nếu menu đang bật
             if (DoHoa.isShowMenuVIP)
             {
