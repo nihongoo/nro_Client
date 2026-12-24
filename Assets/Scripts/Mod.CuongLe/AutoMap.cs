@@ -38,29 +38,14 @@ namespace Mod.CuongLe
                         {
                             return;
                         }
-                        if (ignoreClientRestrictions)
-                        {
-                            var npc = GameScr.findNPCInMap((short)Npc);
-                            if (npc == null || npc.isHide) return;
-                            Char player = Char.myCharz();
-                            if (System.Math.Abs(player.cx - npc.cx) > 24 || System.Math.Abs(player.cy - npc.cy) > 24)
-                            {
-                                WalkTo(npc.cx, npc.cy);
-                                return;
-                            }
-                            if (mSystem.currentTimeMillis() < nextWaypointRequest) return;
-                            nextWaypointRequest = mSystem.currentTimeMillis() + 2000;
-                            player.currentMovePoint = null;
-                            Service.gI().charMove();
-                        }
-                        else if (!isTeleNpc)
+                        if (!isTeleNpc)
                         {
                             ModProCuongLe.teleNPC(Npc);
                             isTeleNpc = true;
                             teleNpcStartTime = mSystem.currentTimeMillis();
                             return;
                         }
-                        else if (mSystem.currentTimeMillis() - teleNpcStartTime < 300)
+                        if (mSystem.currentTimeMillis() - teleNpcStartTime < 300)
                         {
                             return;
                         }
@@ -104,27 +89,6 @@ namespace Mod.CuongLe
 
             public void Enter(Waypoint waypoint)
             {
-                if (ignoreClientRestrictions)
-                {
-                    if (TileMap.mapID == 166 && MapID == 155)
-                    {
-                        LoadWaypointsInMap();
-                        waypoint = wayPointMapLeft ?? waypoint;
-                    }
-                    Char player = Char.myCharz();
-                    if (player.cx < waypoint.minX || player.cx > waypoint.maxX
-                        || player.cy < waypoint.minY || player.cy > waypoint.maxY)
-                    {
-                        if (waypoint.TryGetEntryPoint(out int x, out int y)) WalkTo(x, y);
-                        return;
-                    }
-                    if (Service.gI().SendWaypointPosition())
-                    {
-                        if (waypoint.isOffline || TileMap.isTrainingMap()) Service.gI().getMapOffline();
-                        else Service.gI().requestChangeMap();
-                    }
-                    return;
-                }
                 long now = mSystem.currentTimeMillis();
                 if (now < nextWaypointRequest) return;
                 nextWaypointRequest = now + 500;
@@ -414,6 +378,7 @@ namespace Mod.CuongLe
             isOpeningPanel = false;
             xmapErrr = false;
             MapNavigation.Cancel();
+            GameScr.instance?.ClearPendingMapClick();
             Char.myCharz().currentMovePoint = null;
             Char.myCharz().endMovePointCommand = null;
             StartRoute(mapID, true);
@@ -428,20 +393,6 @@ namespace Mod.CuongLe
             isXmaping = true;
         }
 
-        private static void WalkTo(int x, int y)
-        {
-            Char player = Char.myCharz();
-            if (player.currentMovePoint?.xEnd == x && player.currentMovePoint.yEnd == y) return;
-            MapNavigation.Cancel();
-            GameScr.instance.ClearPendingMapClick();
-            GameScr.instance.auto = 0;
-            GameScr.instance.clickMoving = false;
-            player.cancelAttack();
-            player.endMovePointCommand = null;
-            player.currentMovePoint = new MovePoint(x, y);
-            player.cdir = player.cx <= x ? 1 : -1;
-        }
-
         public static void FinishXmap()
         {
             isXmaping = false;
@@ -453,8 +404,13 @@ namespace Mod.CuongLe
 
         public static void UpdateXmap(int mapID)
         {
-            if (ignoreClientRestrictions && (Char.ischangingMap || Char.isLoadingMap || !TileMap.CollisionReady
-                || Char.isLockKey || Char.myCharz().isLockMove || Char.myCharz().isTeleport || Controller.isStopReadMessage)) return;
+            if (ignoreClientRestrictions)
+            {
+                Char player = Char.ExistingLocalPlayer;
+                if (player == null || player.meDead || player.cHP <= 0 || player.telePortSkill
+                    || Char.ischangingMap || Char.isLoadingMap || !TileMap.CollisionReady
+                    || Char.isLockKey || player.isLockMove || player.isTeleport || Controller.isStopReadMessage) return;
+            }
             if (linkMaps.ContainsKey(999))
             {
                 linkMaps.Remove(999);
