@@ -115,8 +115,12 @@ public partial class Panel
     private void OpenFunctionsSubPage(FunctionsPage page)
     {
         functionsSocialList = false;
-        type = 0;
-        currentTabName = mainTabName;
+        // Hotkeys can open a subpage before the main panel has allocated its per-tab state.
+        if (!isShow || type != 0 || currentTabName != mainTabName)
+        {
+            type = 0;
+            setType(0);
+        }
         currentTabIndex = lastTabIndex[type] = 6;
         cmx = cmtoX = 0;
         SyncInventoryFrame();
